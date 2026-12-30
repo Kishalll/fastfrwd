@@ -180,6 +180,15 @@ test('a session without a name takes it from its first playlist or file', async 
   assert.equal((await send('PATCH', `/${named}`, { name: ' ' })).status, 400);
 });
 
+test('every new session gets the next cover, and keeps it', async () => {
+  const [one, two, three] = [await create('One'), await create('Two'), await create('Three')];
+  const cover = async (id) => (await listed(id)).cover;
+  const first = await cover(one);
+  assert.deepEqual([await cover(two), await cover(three)], [first + 1, first + 2]);
+  await send('DELETE', `/${two}`);
+  assert.deepEqual([await cover(one), await cover(three), await cover(await create('Four'))], [first, first + 2, first + 3]);
+});
+
 test('the list shows what each session holds, last used first', async () => {
   const [one, two] = [await create('One'), await create('Two')];
   await load(one);

@@ -40,22 +40,19 @@
         <a class="btn" href="#sessions">Open your sessions</a>
       </div>
     </div>
-    <section id="example" class="example" aria-label="Example answer">
-      <div class="example-tabs" role="group" aria-label="Example questions">
-        <button type="button" aria-pressed="true">First path</button>
-        <button type="button" aria-pressed="false">Total flow</button>
-        <button type="button" aria-pressed="false">BFS</button>
-      </div>
-      <div class="example-page" aria-live="polite">
-        <h2 class="hand" data-part="question"></h2>
-        <p class="example-time"><span data-part="time"></span></p>
-        <p data-part="answer"></p>
+    <!-- Only a picture of an answer, nothing in it can be clicked -->
+    <section class="example" aria-label="Example answer">
+      <div class="example-tabs" aria-hidden="true"><span class="open">First path</span><span>Total flow</span><span>BFS</span></div>
+      <div class="example-page">
+        <h2 class="hand">How much fits through the first path?</h2>
+        <p class="example-time">Video 1:51</p>
+        <p>8 units. Every edge on the path has a limit, and the smallest one decides. Here the limits are 10, 8 and 10.</p>
       </div>
       <div class="slip example-proof">
         <h3>Where this came from</h3>
-        <p><strong data-part="video"></strong></p>
-        <p data-part="quote"></p>
-        <a id="example-link" class="btn btn-primary" target="_blank" rel="noopener"></a>
+        <p><strong>Ford Fulkerson algorithm for Maximum Flow Problem Example</strong></p>
+        <p>"...10 8 and 10 so here the bottleneck capacity will be eight, now let me add this flow through this path..."</p>
+        <span class="btn btn-primary" aria-hidden="true">Open video at 1:51</span>
       </div>
     </section>
     <div class="home-facts">
@@ -68,11 +65,16 @@
   <!-- Sessions -->
   <main id="view-sessions" class="view" tabindex="-1" hidden>
     <div class="view-head">
-      <h1>Your sessions</h1>
-      <p>Each session has its own sources and chats</p>
+      <h1 class="hand">What are you studying today?</h1>
+      <p>Open a session, or start a new one</p>
     </div>
     <div id="sessions-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-    <ul id="session-list" class="sessions"></ul>
+    <section id="book-ring" class="book-ring" aria-label="Your sessions">
+      <button type="button" class="ring-btn ring-back" data-turn="-1" aria-label="Turn to the book on the left"><svg width="30" height="21" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg></button>
+      <ul id="session-list" class="sessions"></ul>
+      <button type="button" class="ring-btn ring-next" data-turn="1" aria-label="Turn to the book on the right"><svg width="30" height="21" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg></button>
+    </section>
+    <p id="ring-hint" class="ring-hint"></p>
   </main>
 
   <!-- New session -->

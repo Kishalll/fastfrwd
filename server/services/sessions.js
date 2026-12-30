@@ -13,7 +13,7 @@ import { listChats, deleteChatsOf } from './chats.js';
 const DIR = join(DATA_DIR, 'sessions');
 const NAME_LENGTH = 80;
 
-const sessions = new Map(); // id -> { id, name, createdAt, updatedAt, sourceIds }
+const sessions = new Map(); // id -> { id, name, cover, createdAt, updatedAt, sourceIds }
 
 for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.json')) : []) {
   try {
@@ -36,9 +36,13 @@ function save(session) {
   fs.renameSync(`${filePath(session.id)}.tmp`, filePath(session.id));
 }
 
+// A number, the page turns it into a colour. The first sessions were made without one.
+const coverOf = (session) => session.cover ?? 0;
+
 export function createSession(name) {
   const now = new Date().toISOString();
-  const session = { id: randomUUID(), name: cleanName(name), createdAt: now, updatedAt: now, sourceIds: [] };
+  const cover = Math.max(-1, ...[...sessions.values()].map(coverOf)) + 1;
+  const session = { id: randomUUID(), name: cleanName(name), cover, createdAt: now, updatedAt: now, sourceIds: [] };
   sessions.set(session.id, session);
   save(session);
   return session;
@@ -68,6 +72,7 @@ export function describeSession(session) {
   return {
     id: session.id,
     name: session.name || 'New session',
+    cover: coverOf(session),
     updatedAt: session.updatedAt,
     videos: sources.filter(s => s.type === 'video').length,
     files: sources.filter(s => s.type === 'file').length,

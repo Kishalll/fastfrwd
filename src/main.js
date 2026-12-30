@@ -1,5 +1,6 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { createBookRing } from './bookRing.js';
 
 marked.setOptions({
   breaks: true,
@@ -49,6 +50,8 @@ const els = {
   newChat: $('#new-chat'),
   newSession: $('#new-session'),
   sessionTitle: $('#session-title'),
+  bookRing: $('#book-ring'),
+  ringHint: $('#ring-hint'),
   sessionList: $('#session-list'),
   sessionsStatus: $('#sessions-status'),
   sessionName: $('#session-name'),
@@ -113,6 +116,8 @@ const els = {
   confirmAlt: $('#confirm-alt'),
 };
 
+const bookRing = createBookRing(els.bookRing, els.sessionList);
+
 const FOCUSABLE_SELECTOR = [
   'a[href]',
   'button:not([disabled])',
@@ -125,39 +130,13 @@ const FOCUSABLE_SELECTOR = [
 const VIEWS = { home: 'Home', sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
 const IN_SESSION = ['chat', 'sources', 'past-chats'];
 const SIDE_SOURCES = 8;
+// Neighbours look different, and none is close to the green of the page
+const COVERS = ['#27408b', '#b3262b', '#d9a11f', '#7cae3a', '#6b3f8f', '#c4581a', '#3d8fc4', '#c7437a', '#74cba6', '#2b2f3a'];
 const DOUBLE_CLICK_MS = 350;
 const PINNED_HEIGHT = 48; // the strip that stays of a question, same as in style.css
 const LONG_QUESTION = 160; // longer ones are not written by hand
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
 const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
-
-// Real answers and captions for the homepage
-const EXAMPLES = [
-  {
-    question: 'How much fits through the first path?',
-    answer: '8 units. Every edge on the path has a limit, and the smallest one decides. Here the limits are 10, 8 and 10.',
-    time: '1:51',
-    video: 'Ford Fulkerson algorithm for Maximum Flow Problem Example',
-    videoId: '3LG-My_MoWc',
-    quote: '"...10 8 and 10 so here the bottleneck capacity will be eight, now let me add this flow through this path..."',
-  },
-  {
-    question: 'What is the flow after the second path?',
-    answer: '10 units. The first path carried 8 and the second adds 2 more.',
-    time: '4:28',
-    video: 'Ford Fulkerson algorithm for Maximum Flow Problem Example',
-    videoId: '3LG-My_MoWc',
-    quote: '"...so the flow has become 8 plus 2 is equal to 10, so now let me do this updates in the next instance of the graph..."',
-  },
-  {
-    question: 'How does BFS remember where to go next?',
-    answer: 'It keeps a queue. Neighbours it has not visited yet join at the back, and it always takes the next node from the front.',
-    time: '4:31',
-    video: 'Breadth First Search Algorithm Example',
-    videoId: '6mgIsZZT-Sk',
-    quote: '"...4 is having two other nodes 7 and 8 who are not visited, so I shall put this 7 and I shall make this one visited..."',
-  },
-];
 
 const AI_NOTES = {
   opencode: 'Free models only',
@@ -226,15 +205,6 @@ function go(name) {
   showView();
   window.scrollTo(0, 0);
   $('.view:not([hidden])')?.focus();
-}
-
-function showExample(i) {
-  const example = EXAMPLES[i];
-  $$('.example-tabs button').forEach((tab, n) => tab.setAttribute('aria-pressed', n === i));
-  for (const el of $$('#example [data-part]')) el.textContent = example[el.dataset.part];
-  $('#example [data-part="time"]').textContent = `Video ${example.time}`;
-  $('#example-link').textContent = `Open video at ${example.time}`;
-  $('#example-link').href = videoUrl(example.videoId, example.time);
 }
 
 // ===== SESSIONS =====
@@ -327,7 +297,8 @@ async function saveDraftName() {
   }
 }
 
-async function loadSessions() {
+// The book at the given place comes to the middle, first is the last used one
+async function loadSessions(place = 0) {
   let sessions = [];
   try {
     ({ sessions } = await api('GET', '/api/sessions'));
@@ -335,12 +306,19 @@ async function loadSessions() {
     setStatus(els.sessionsStatus, `Could not load your sessions: ${err.message}`, 'error');
   }
   els.settingsClearSources.disabled = !sessions.some(({ videos, files }) => videos + files > 0);
-  els.sessionList.replaceChildren(...sessions.map(sessionCard));
+  els.sessionList.replaceChildren(...sessions.map((session) => {
+    const li = document.createElement('li');
+    li.append(sessionCard(session));
+    return li;
+  }));
 
   const add = document.createElement('li');
   add.className = 'session-new';
-  add.innerHTML = '<a href="#new-session">Start a new session</a>';
+  add.innerHTML = '<a href="#new-session"><span class="plus" aria-hidden="true"></span>New session</a>';
   els.sessionList.append(add);
+  for (const button of els.bookRing.querySelectorAll('.ring-btn')) button.hidden = sessions.length === 0;
+  els.ringHint.textContent = sessions.length > 0 ? `${plural(sessions.length, 'session')}. ` : '';
+  bookRing.show(Math.min(place, Math.max(0, sessions.length - 1)));
 }
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -348,23 +326,24 @@ const describeSources = ({ videos, files }) => [videos && plural(videos, 'video'
 
 function sessionCard(session) {
   const { id, name, updatedAt, chats } = session;
-  const card = document.createElement('li');
+  const card = document.createElement('div');
   card.className = 'session-card';
+  card.style.setProperty('--book', COVERS[session.cover % COVERS.length]);
   card.innerHTML = `
-    <h2 class="hand renamable" tabindex="0" title="Double-click to rename"></h2>
-    <p class="holds"><span></span><br><span></span></p>
-    <p class="small"></p>
-    <div class="session-foot">
-      <button type="button" class="btn btn-primary" data-action="open">Open</button>
+    <button type="button" class="btn" data-action="open">Open</button>
+    <div class="book-label">
+      <h2 class="hand renamable" tabindex="0" title="Double-click to rename"></h2>
+      <p><span>Sources</span><span class="sources"></span></p>
+      <p><span>Chats</span><span class="chats"></span></p>
+      <p><span>Last used</span><span class="used"></span></p>
       <button type="button" class="text-btn" data-action="delete">Delete</button>
     </div>
   `;
   const title = card.querySelector('h2');
   title.textContent = name;
-  const [sources, count] = card.querySelectorAll('.holds span');
-  sources.textContent = describeSources(session) || 'No sources yet';
-  count.textContent = chats ? plural(chats, 'chat') : 'No chats yet';
-  card.querySelector('.small').textContent = `Last used ${whenText(updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`;
+  card.querySelector('.sources').textContent = describeSources(session).replace(' and ', ', ') || 'None yet';
+  card.querySelector('.chats').textContent = chats || 'None yet';
+  card.querySelector('.used').textContent = whenText(updatedAt);
   const nameButtons = () => {
     for (const button of card.querySelectorAll('button')) button.setAttribute('aria-label', `${button.textContent}: ${session.name}`);
   };
@@ -496,10 +475,10 @@ async function deleteFromList(session) {
 
   await api('DELETE', `/api/sessions/${session.id}`);
   if (state.session?.id === session.id) leaveSession();
-  await loadSessions();
+  await loadSessions(bookRing.front());
   setStatus(els.sessionsStatus, 'Session deleted.', 'success');
   els.sessionList.inert = false;
-  els.sessionList.querySelector('button, a').focus(); // the button that had focus is gone
+  els.sessionList.querySelector('.front :is(button, a)').focus(); // the button that had focus is gone
 }
 
 // AI tools on this computer that can answer instead of NVIDIA
@@ -854,10 +833,6 @@ function setupEventListeners() {
   els.resumeLater.addEventListener('click', deferHeldJobs);
   els.proofClose.addEventListener('click', () => els.proof.close());
   els.proof.addEventListener('click', (e) => { if (e.target === els.proof) els.proof.close(); }); // the backdrop
-
-  // Home
-  $$('.example-tabs button').forEach((tab, i) => tab.addEventListener('click', () => showExample(i)));
-  showExample(0);
 
   // Sessions
   els.newSession.addEventListener('click', () => { state.isDraft = false; }); // always an empty form
