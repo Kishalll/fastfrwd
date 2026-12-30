@@ -14,8 +14,8 @@
   <header class="top">
     <div class="top-left">
       <a class="brand" href="#sessions"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
-      <a class="in-session" href="#sessions">All sessions</a>
-      <p id="session-title" class="session-title hand in-session"></p>
+      <a class="in-session" href="#sessions" hidden>All sessions</a>
+      <p id="session-title" class="session-title renamable hand in-session" tabindex="0" title="Double-click to rename" hidden></p>
     </div>
     <nav id="nav-app" aria-label="Main">
       <a href="#sessions">Sessions</a>
@@ -60,7 +60,7 @@
         <div class="step">
           <h2>Add its sources</h2>
           <div class="field-row">
-            <input type="url" id="new-playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
+            <input type="url" id="new-playlist-url" class="field" placeholder="Paste a YouTube playlist or a video link" aria-label="YouTube playlist link" />
             <button type="button" id="new-add-playlist" class="btn btn-primary">Add playlist</button>
             <button type="button" id="new-upload" class="btn">Upload files</button>
           </div>
@@ -147,7 +147,7 @@
     <section class="leaf leaf-left" aria-labelledby="videos-title">
       <h1 id="videos-title">Videos</h1>
       <div class="field-row">
-        <input type="url" id="playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
+        <input type="url" id="playlist-url" class="field" placeholder="Paste a YouTube playlist or a video link" aria-label="YouTube playlist link" />
         <button type="button" id="load-playlist" class="btn btn-primary">Add playlist</button>
       </div>
       <div id="playlist-loading-slot">
@@ -230,17 +230,6 @@
       <a id="proof-link" class="btn btn-primary" target="_blank" rel="noopener"></a>
       <button type="button" id="proof-close" class="btn">Close</button>
     </div>
-  </dialog>
-
-  <dialog id="rename" class="slip proof" aria-labelledby="rename-title">
-    <form id="rename-form" method="dialog">
-      <h2 id="rename-title">Rename session</h2>
-      <input type="text" id="rename-input" class="field" maxlength="80" aria-label="Session name" autocomplete="off" required />
-      <div class="field-row">
-        <button type="submit" class="btn btn-primary" value="save">Save name</button>
-        <button type="submit" class="btn" value="" formnovalidate>Cancel</button>
-      </div>
-    </form>
   </dialog>
 
   <div id="resume-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-summary" aria-hidden="true">

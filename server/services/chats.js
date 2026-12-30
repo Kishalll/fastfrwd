@@ -10,7 +10,7 @@ const DIR = join(DATA_DIR, 'chats');
 const TITLE_LENGTH = 100;
 const PREVIEW_LENGTH = 140;
 
-const chats = new Map(); // id -> { id, sessionId, createdAt, updatedAt, mode, messages }
+const chats = new Map(); // id -> { id, sessionId, title?, createdAt, updatedAt, mode, messages }
 
 for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.json')) : []) {
   try {
@@ -23,6 +23,13 @@ for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWi
 
 // The id comes from the page, encoding it keeps the file inside the folder
 const filePath = (id) => join(DIR, `${encodeURIComponent(id)}.json`);
+
+function save(chat) {
+  // Rename last, so a crash cannot leave a half-written .json file
+  fs.mkdirSync(DIR, { recursive: true });
+  fs.writeFileSync(`${filePath(chat.id)}.tmp`, JSON.stringify(chat));
+  fs.renameSync(`${filePath(chat.id)}.tmp`, filePath(chat.id));
+}
 
 export function getConversation(id) {
   return chats.get(id) || { messages: [] };
@@ -44,10 +51,7 @@ export function addExchange(id, question, reply, sources, mode, sessionId) {
   chats.set(id, chat);
 
   try {
-    // Rename last, so a crash cannot leave a half-written .json file
-    fs.mkdirSync(DIR, { recursive: true });
-    fs.writeFileSync(`${filePath(id)}.tmp`, JSON.stringify(chat));
-    fs.renameSync(`${filePath(id)}.tmp`, filePath(id));
+    save(chat);
   } catch (err) {
     console.warn(`This chat is gone after a restart, it could not be saved: ${err.message}`);
   }
@@ -71,10 +75,20 @@ function toPreview(answer) {
 export function listChats(sessionId) {
   return [...chats.values()]
     .filter((chat) => chat.sessionId === sessionId)
-    .map(({ id, updatedAt, mode, messages }) => ({
-      id, updatedAt, mode, title: messages[0].content.slice(0, TITLE_LENGTH), preview: toPreview(messages[1].content),
+    .map(({ id, updatedAt, mode, title, messages }) => ({
+      id, updatedAt, mode, title: title || messages[0].content.slice(0, TITLE_LENGTH), preview: toPreview(messages[1].content),
     }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+// Without a name of its own a chat is called after its first question
+export function renameChat(id, title) {
+  const chat = chats.get(id);
+  const name = String(title || '').trim().slice(0, TITLE_LENGTH);
+  if (!chat || !name) return null;
+  save({ ...chat, title: name });
+  chat.title = name;
+  return name;
 }
 
 export function deleteChat(id) {

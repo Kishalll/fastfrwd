@@ -104,6 +104,22 @@ test('chats belong to one session and go away with it', async () => {
   assert.equal((await send('GET', `/${one}/chat/chats`)).status, 404);
 });
 
+test('a chat can be renamed, and only from its own session', async () => {
+  const [one, two] = [await create('One'), await create('Two')];
+  await ask(one, 'named', 'what is a pointer?');
+  const titles = async () => (await get(`/${one}/chat/chats`)).chats.map((c) => c.title);
+  const rename = async (id, title) => (await send('PATCH', `/${id}/chat/chats/named`, { title })).status;
+
+  assert.equal(await rename(one, '  Pointers  '), 200);
+  assert.deepEqual(await titles(), ['Pointers']);
+  assert.equal(JSON.parse(fs.readFileSync(`${process.env.FASTFRWD_DATA_DIR}/chats/named.json`, 'utf8')).title, 'Pointers');
+  await ask(one, 'named', 'and an array?');
+  assert.deepEqual(await titles(), ['Pointers']);
+
+  assert.deepEqual([await rename(one, ' '), await rename(two, 'Mine now')], [400, 404]);
+  assert.deepEqual(await titles(), ['Pointers']);
+});
+
 test('opening another session pauses the loading, and coming back can finish it', async () => {
   const [one, two] = [await create('One'), await create('Two')];
   const loading = load(one);

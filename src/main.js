@@ -60,8 +60,6 @@ const els = {
   sideChats: $('#side-chats'),
   sourcesOwner: $('#sources-owner'),
   pastTitle: $('#past-title'),
-  rename: $('#rename'),
-  renameInput: $('#rename-input'),
   messages: $('#messages'),
   sideToggle: $('#side-toggle'),
   sideSources: $('#side-sources'),
@@ -127,6 +125,7 @@ const FOCUSABLE_SELECTOR = [
 const VIEWS = { sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
 const IN_SESSION = ['chat', 'sources', 'past-chats'];
 const SIDE_SOURCES = 8;
+const DOUBLE_CLICK_MS = 350;
 const PINNED_HEIGHT = 48; // the strip that stays of a question, same as in style.css
 const LONG_QUESTION = 160; // longer ones are not written by hand
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
@@ -224,7 +223,7 @@ function setSession(session) {
 
 function showSessionName(name) {
   state.session.name = name;
-  els.sessionTitle.textContent = name;
+  if (!els.sessionTitle.isContentEditable) els.sessionTitle.textContent = name; // not while it is being changed
   els.sourcesOwner.textContent = name;
   els.pastTitle.textContent = `Past chats in ${name}`;
 }
@@ -315,34 +314,59 @@ function sessionCard(session) {
   const card = document.createElement('li');
   card.className = 'session-card';
   card.innerHTML = `
-    <h2 class="hand"></h2>
+    <h2 class="hand renamable" tabindex="0" title="Double-click to rename"></h2>
     <p class="holds"><span></span><br><span></span></p>
     <p class="small"></p>
     <div class="session-foot">
       <button type="button" class="btn btn-primary" data-action="open">Open</button>
-      <span><button type="button" class="text-btn" data-action="rename">Rename</button><button type="button" class="text-btn" data-action="delete">Delete</button></span>
+      <button type="button" class="text-btn" data-action="delete">Delete</button>
     </div>
   `;
-  card.querySelector('h2').textContent = name;
+  const title = card.querySelector('h2');
+  title.textContent = name;
   const [sources, count] = card.querySelectorAll('.holds span');
   sources.textContent = describeSources(session) || 'No sources yet';
   count.textContent = chats ? plural(chats, 'chat') : 'No chats yet';
   card.querySelector('.small').textContent = `Last used ${whenText(updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`;
-  const actions = { open: openFromList, rename: renameFromList, delete: deleteFromList };
-  for (const button of card.querySelectorAll('button')) {
-    button.setAttribute('aria-label', `${button.textContent}: ${name}`);
-    button.addEventListener('click', async () => {
-      els.sessionsStatus.replaceChildren();
-      els.sessionList.inert = true; // one at a time
-      try {
-        await actions[button.dataset.action](session);
-      } catch (err) {
-        setStatus(els.sessionsStatus, `That did not work: ${err.message}`, 'error');
-      } finally {
-        els.sessionList.inert = state.isStreaming;
-      }
-    });
-  }
+  const nameButtons = () => {
+    for (const button of card.querySelectorAll('button')) button.setAttribute('aria-label', `${button.textContent}: ${session.name}`);
+  };
+  nameButtons();
+  makeRenamable(title, () => ({
+    name: session.name,
+    save: async (newName) => {
+      session.name = await renameSession(id, newName);
+      nameButtons();
+      return session.name;
+    },
+  }));
+  const run = async (action) => {
+    if (els.sessionList.inert) return; // one at a time
+    els.sessionsStatus.replaceChildren();
+    els.sessionList.inert = true;
+    try {
+      await action(session);
+    } catch (err) {
+      setStatus(els.sessionsStatus, `That did not work: ${err.message}`, 'error');
+    } finally {
+      els.sessionList.inert = state.isStreaming;
+    }
+  };
+
+  // The whole card opens the session
+  let wasEditing = false;
+  let opening;
+  card.addEventListener('pointerdown', () => { wasEditing = title.isContentEditable; }, true);
+  card.addEventListener('click', ({ target, detail }) => {
+    clearTimeout(opening);
+    if (target.closest('[data-action="delete"]')) return run(deleteFromList);
+    if (target.closest('[data-action="open"]')) return run(openFromList);
+    // This click ended a rename, or selected some text
+    if (wasEditing || !getSelection().isCollapsed) return;
+    if (target !== title) return run(openFromList);
+    // On the name a second click can follow, to rename it
+    if (detail === 1) opening = setTimeout(() => { if (card.isConnected) run(openFromList); }, DOUBLE_CLICK_MS);
+  });
   return card;
 }
 
@@ -354,16 +378,73 @@ async function openFromList({ id }) {
   if (!isOpen) maybeShowResumeModal();
 }
 
-async function renameFromList({ id, name }) {
-  els.renameInput.value = name;
-  els.rename.returnValue = '';
-  els.rename.showModal();
-  els.renameInput.select();
-  await new Promise((resolve) => { els.rename.addEventListener('close', resolve, { once: true }); });
-  if (els.rename.returnValue !== 'save') return;
-  const { session } = await api('PATCH', `/api/sessions/${id}`, { name: els.renameInput.value });
+async function renameSession(id, name) {
+  const { session } = await api('PATCH', `/api/sessions/${id}`, { name });
   if (state.session?.id === id) showSessionName(session.name);
-  await loadSessions();
+  return session.name;
+}
+
+// Double-click a name, or press F2 on it, to type a new one in its place.
+// getItem returns the current name and how to save another, or null when there is nothing to rename.
+function makeRenamable(el, getItem) {
+  const isButton = el.nodeName === 'BUTTON';
+  let isEditing = false;
+
+  const start = () => {
+    const item = getItem();
+    if (isEditing || !item) return;
+    isEditing = true;
+    let isCancelled = false;
+    // Text inside a button cannot be edited well, so a box takes its place
+    const box = isButton ? document.createElement('div') : el;
+    if (isButton) {
+      box.className = 'renamable';
+      box.textContent = item.name;
+      el.after(box);
+      el.hidden = true;
+    }
+    box.contentEditable = 'plaintext-only';
+    box.focus();
+    getSelection().selectAllChildren(box);
+
+    box.onkeydown = (e) => {
+      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation(); // or Enter would start again
+      isCancelled = e.key === 'Escape';
+      box.blur();
+      if (isButton) el.focus();
+    };
+    // Clicking somewhere else saves too
+    box.onblur = async () => {
+      box.onkeydown = null;
+      box.onblur = null;
+      const name = box.textContent.replace(/\s+/g, ' ').trim();
+      if (isButton) {
+        box.remove();
+        el.hidden = false;
+      } else {
+        box.removeAttribute('contenteditable');
+        box.scrollLeft = 0;
+      }
+      isEditing = false;
+      const isNew = !isCancelled && name && name !== item.name;
+      el.textContent = isNew ? name : item.name;
+      if (!isNew) return;
+      try {
+        el.textContent = await item.save(name);
+      } catch (err) {
+        el.textContent = item.name;
+        showConfirmDialog({ title: 'Could not save the new name', message: `The old name stays. Reason: ${err.message}.`, tone: 'normal', confirmText: 'Ok' });
+      }
+    };
+  };
+  el.addEventListener('dblclick', start);
+  el.addEventListener('keydown', (e) => {
+    if (isEditing || (e.key !== 'F2' && (isButton || e.key !== 'Enter'))) return;
+    e.preventDefault();
+    start();
+  });
 }
 
 async function deleteFromList(session) {
@@ -426,18 +507,19 @@ function renderAiList() {
     row('NVIDIA', hasApiKey() ? 'Connected. The fastest.' : 'Needs a key, see NVIDIA key.'),
     ...state.agents.map((agent) => {
       const li = row(agent.name, AI_NOTES[agent.id] || '');
-      const label = document.createElement('label');
-      const select = document.createElement('select');
-      select.className = 'field';
+      const box = document.createElement('div');
+      box.className = 'ai-model';
+      box.innerHTML = `<label id="model-${agent.id}-label" for="model-${agent.id}-menu">Model</label><select id="model-${agent.id}" hidden></select>`;
+      box.firstElementChild.setAttribute('aria-label', `Model for ${agent.name}`);
+      const select = box.lastElementChild;
       select.append(...agent.models.map((model) => new Option(model.replace(/^opencode\//, ''), model)));
       select.value = pickedModel(agent);
       select.addEventListener('change', () => localStorage.setItem(`model_${agent.id}`, select.value));
-      select.setAttribute('aria-label', `Model for ${agent.name}`);
-      label.append('Model', select);
-      li.append(label);
+      li.append(box);
       return li;
     }),
   );
+  for (const select of els.aiList.querySelectorAll('select')) addMenu(select);
 }
 
 async function refreshKnowledgeAndSnapshots(showResumePrompt) {
@@ -739,6 +821,11 @@ function setupEventListeners() {
   // Sessions
   els.newSession.addEventListener('click', () => { state.isDraft = false; }); // always an empty form
   els.sessionName.addEventListener('change', saveDraftName);
+  makeRenamable(els.sessionTitle, () => {
+    if (!state.session) return null;
+    const { id, name } = state.session;
+    return { name, save: (newName) => renameSession(id, newName) };
+  });
   els.newAddPlaylist.addEventListener('click', loadPlaylist);
   els.newPlaylistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadPlaylist(); });
   els.newUpload.addEventListener('click', () => els.fileInput.click());
@@ -930,7 +1017,7 @@ async function loadPlaylist() {
   const field = $('#view-new-session').hidden ? els.playlistUrl : els.newPlaylistUrl;
   const url = field.value.trim();
   if (!url) {
-    setStatus(els.playlistStatus, 'Paste a YouTube playlist link first.', 'error');
+    setStatus(els.playlistStatus, 'Paste a YouTube playlist or a video link first.', 'error');
     field.focus();
     return;
   }
@@ -1648,20 +1735,15 @@ function renderAnswer(entry, markdown, sources = []) {
 
   const page = document.createElement('div');
   page.innerHTML = renderMarkdown(markdown);
-  let lastSource;
   entry.replaceChildren(...[...page.childNodes].flatMap((node) => {
     if (!node.textContent.trim() && node.nodeName !== 'HR') return [];
     const margin = document.createElement('div');
     margin.className = 'margin';
-    const seen = new Set();
-    for (const number of takeCitations(node)) {
-      const proof = proofs.get(number);
-      const key = proof && `${proof.source.sourceId} ${proof.timestamp}`;
-      if (!proof || seen.has(key)) continue;
-      seen.add(key);
-      margin.append(proofButton(proof));
-      if (proof.source.sourceId !== lastSource) margin.append(proofFrom(proof.source.source));
-      lastSource = proof.source.sourceId;
+    // Per source: its times, then its name
+    const cited = Map.groupBy([...takeCitations(node)].map((number) => proofs.get(number)).filter(Boolean), (proof) => proof.source.sourceId);
+    for (const list of cited.values()) {
+      const times = new Map(list.map((proof) => [proof.timestamp, proof]));
+      margin.append(...[...times.values()].map(proofButton), proofFrom(list[0].source.source));
     }
     const text = document.createElement('div');
     text.className = 'text';
@@ -1699,7 +1781,8 @@ function proofButton(proof) {
 function proofFrom(name) {
   const from = document.createElement('span');
   from.className = 'proof-from';
-  from.textContent = name.length > 48 ? `${name.slice(0, 46).trim()}...` : name;
+  from.textContent = name;
+  from.title = name; // long ones are cut off
   return from;
 }
 
@@ -1754,6 +1837,11 @@ function startNewChat() {
   els.chatInput.focus();
 }
 
+function nameChatCard(card, title) {
+  card.querySelector('.chat-title').textContent = title;
+  card.querySelector('.text-btn').setAttribute('aria-label', `Delete chat: ${title}`);
+}
+
 async function loadChats() {
   const { session } = state;
   const { chats } = await (await fetch(sessionUrl('/chat/chats'))).json();
@@ -1766,11 +1854,10 @@ async function loadChats() {
       <button type="button" class="chat-open"><span class="chat-title"></span><span class="chat-preview"></span></button>
       <div class="chat-foot"><span></span><button type="button" class="text-btn">Delete</button></div>
     `;
-    card.querySelector('.chat-title').textContent = title;
+    nameChatCard(card, title);
     card.querySelector('.chat-preview').textContent = preview;
     const name = els.mode.querySelector(`option[value="${mode || ''}"]`)?.textContent || 'Normal';
     card.querySelector('.chat-foot span').textContent = `${whenText(updatedAt)}, ${name} mode`;
-    card.querySelector('.text-btn').setAttribute('aria-label', `Delete chat: ${title}`);
     return card;
   }));
 
@@ -1779,12 +1866,23 @@ async function loadChats() {
   add.innerHTML = '<button type="button">Start a new chat</button>';
   els.chatList.append(add);
 
-  els.sideChats.replaceChildren(...chats.map(({ id, title }) => {
+  els.sideChats.replaceChildren(...chats.map((chat) => {
+    const { id, title } = chat;
     const li = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.chatId = id;
     button.textContent = title;
+    button.title = 'Double-click to rename';
+    makeRenamable(button, () => ({
+      name: chat.title,
+      save: async (newTitle) => {
+        ({ title: chat.title } = await api('PATCH', `/api/sessions/${session.id}/chat/chats/${encodeURIComponent(id)}`, { title: newTitle }));
+        const card = [...els.chatList.children].find((el) => el.dataset.chatId === id);
+        if (card) nameChatCard(card, chat.title);
+        return chat.title;
+      },
+    }));
     li.append(button);
     return li;
   }));
@@ -1816,9 +1914,12 @@ async function onChatListClick(event) {
   }
 
   if (els.sideChats.contains(button)) {
-    await showChat(button.dataset.chatId).catch(() => {});
-    scrollToBottom();
-    els.chatInput.focus();
+    if (event.detail > 1) return; // a double click renames it
+    if (button.dataset.chatId !== state.chatId) {
+      await showChat(button.dataset.chatId).catch(() => {});
+      scrollToBottom();
+    }
+    if (!els.sideChats.querySelector('.renamable')) els.chatInput.focus();
     return;
   }
 
@@ -1955,7 +2056,7 @@ function addMenu(select, { note = () => '', footer = '' } = {}) {
     menu.style.maxHeight = `${Math.max(120, goesUp ? above : below)}px`;
     menu.style.top = goesUp ? 'auto' : `${box.bottom + 4}px`;
     menu.style.bottom = goesUp ? `${innerHeight - box.top + 4}px` : 'auto';
-    menu.style.left = `${Math.max(12, Math.min(box.left, els.askForm.getBoundingClientRect().right - menu.offsetWidth))}px`;
+    menu.style.left = `${Math.max(12, Math.min(box.left, button.closest('form, section').getBoundingClientRect().right - menu.offsetWidth))}px`;
   };
 
   menu.addEventListener('beforetoggle', ({ newState }) => {

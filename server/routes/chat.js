@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import { parseEngine } from '../services/agents.js';
 import { processMessage, citedSources, MODES } from '../services/ragEngine.js';
-import { addExchange, getConversation, listChats, deleteChat } from '../services/chats.js';
+import { addExchange, getConversation, listChats, renameChat, deleteChat } from '../services/chats.js';
 import { getSession, sourcesOf, touchSession } from '../services/sessions.js';
 
 const router = Router();
@@ -98,6 +98,18 @@ router.get('/history', (req, res) => {
  */
 router.get('/chats', (req, res) => {
   res.json({ chats: listChats(req.session.id) });
+});
+
+/**
+ * PATCH /api/sessions/:sessionId/chat/chats/:id
+ * Body: { title }
+ */
+router.patch('/chats/:id', (req, res) => {
+  const { id } = req.params;
+  if (!getConversation(id).id || isInOtherSession(id, req.session)) return res.status(404).json({ error: 'That chat is gone' });
+  const title = renameChat(id, req.body.title);
+  if (!title) return res.status(400).json({ error: 'Give the chat a name' });
+  res.json({ title });
 });
 
 /**
