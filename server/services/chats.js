@@ -9,7 +9,7 @@ import { DATA_DIR } from './dataDir.js';
 const DIR = join(DATA_DIR, 'chats');
 const TITLE_LENGTH = 100;
 
-const chats = new Map(); // id -> { id, createdAt, updatedAt, messages }
+const chats = new Map(); // id -> { id, createdAt, updatedAt, mode, messages }
 
 for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.json')) : []) {
   try {
@@ -31,10 +31,11 @@ export function getConversation(id) {
  * Save a question and its reply. Called once the reply is complete,
  * so a failed question never ends up in the history.
  */
-export function addExchange(id, question, reply, sources) {
+export function addExchange(id, question, reply, sources, mode) {
   const timestamp = new Date().toISOString();
   const chat = chats.get(id) || { id, createdAt: timestamp, messages: [] };
   chat.updatedAt = timestamp;
+  chat.mode = mode;
   chat.messages.push(
     { role: 'user', content: question, timestamp },
     { role: 'assistant', content: reply, sources, timestamp },

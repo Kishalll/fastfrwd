@@ -41,6 +41,28 @@ TEACHING RULES:
 
 Remember: You are a patient, encouraging teacher. The student's understanding is your top priority.`;
 
+// Picked per chat. They change how an answer is written, never what is searched.
+export const MODES = new Map([
+  ['code', `Teach through code:
+- The first thing in your answer is a code block: a short, working example that answers the question. Every explanation comes after it. Use the language of the question or the sources, otherwise Python.
+- This also goes for algorithms, data structures and models, even when the sources only describe them in words. Say that the code is your own when it is not from the sources.
+- Then explain it line by line, in plain words.
+- End with common mistakes, and how the running time grows when that matters.
+- Two kinds of question get a normal answer without code: those code cannot help with, such as a recipe, and those that only ask for a fact or number from the sources. Never write a program that just prints the answer.`],
+  ['maths', `Teach through worked steps:
+- Start with what is given and what has to be found.
+- Solve it with one step per line, and say why each step is allowed.
+- End the solution with a line that starts with "Check:" and tests the result, for example by putting it back into the problem.
+- Write maths as plain text such as x^2, sqrt(2) or 3/4. The chat cannot show LaTeX.
+- If there is nothing to calculate, explain the rule or formula and what each symbol means. Do not invent numbers for it unless you say they are your own example.`],
+  ['theory', `Teach the idea, not the calculation:
+- Start with a definition in one or two simple sentences.
+- Explain how it works and why it matters, with one everyday example.
+- Compare it with the ideas it is easily confused with.
+- End with a summary of three to five short points to revise from.
+- Leave out code and long calculations unless the student asks for them.`],
+]);
+
 // Notes how many milliseconds passed since the previous step
 function startTimer() {
   const timings = {};
@@ -146,10 +168,10 @@ const sourceLabel = (type, name) => `${type === 'video' ? 'Video' : 'File'} "${n
 
 /**
  * Process a user message through the RAG pipeline. Pass a sourceId to search only that source,
- * and an agent to have an AI tool on this computer write the answer.
+ * an agent to have an AI tool on this computer write the answer, and a mode from MODES to change its style.
  * Returns a readable stream of the AI response
  */
-export async function processMessage(sessionId, userMessage, apiKey, sourceId, agent) {
+export async function processMessage(sessionId, userMessage, apiKey, sourceId, agent, mode) {
   const conversation = getConversation(sessionId);
 
   // 1. Retrieve relevant context from vector store
@@ -195,6 +217,13 @@ export async function processMessage(sessionId, userMessage, apiKey, sourceId, a
   if (sourceId) {
     const { name } = vectorStore.getSources().find(s => s.id === sourceId);
     messages.push({ role: 'system', content: `The student only wants to ask about "${name}".` });
+  }
+
+  if (mode) {
+    messages.push({
+      role: 'system',
+      content: `ANSWER STYLE the student picked for this chat. Where it differs from teaching rules 1 to 5 or 9 to 11, follow the style. All other rules stay, above all tags, unclear transcripts and questions the sources do not cover.\n${MODES.get(mode)}`,
+    });
   }
 
   // Add conversation history (last 20 messages for context)

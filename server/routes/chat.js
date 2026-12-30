@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import vectorStore from '../services/vectorStore.js';
 import { parseEngine, listAgents } from '../services/agents.js';
-import { processMessage, citedSources } from '../services/ragEngine.js';
+import { processMessage, citedSources, MODES } from '../services/ragEngine.js';
 import { addExchange, getConversation, listChats, deleteChat } from '../services/chats.js';
 
 const router = Router();
@@ -13,16 +13,17 @@ const router = Router();
 /**
  * POST /api/chat/message
  * Send a message and receive a streaming response
- * Body: { message, sessionId, apiKey, sourceId?, engine? }
+ * Body: { message, sessionId, apiKey, sourceId?, engine?, mode? }
  * engine is "opencode:some/model" for an AI tool on this computer, NVIDIA answers without it
  */
 router.post('/message', async (req, res) => {
-  const { message, sessionId, apiKey, sourceId, engine } = req.body;
+  const { message, sessionId, apiKey, sourceId, engine, mode } = req.body;
   const agent = engine ? parseEngine(engine) : null;
 
   if (!message) return res.status(400).json({ error: 'Message is required' });
   if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
   if (engine && !agent) return res.status(400).json({ error: 'Unknown AI tool' });
+  if (mode && !MODES.has(mode)) return res.status(400).json({ error: 'Unknown mode' });
   if (!agent && !apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
 
   if (sourceId && !vectorStore.hasSource(sourceId)) {
@@ -39,7 +40,7 @@ router.post('/message', async (req, res) => {
   const elapsed = () => Math.round(performance.now() - startedAt);
 
   try {
-    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey, sourceId, agent);
+    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey, sourceId, agent, mode);
 
     let fullResponse = '';
     for await (const token of stream) {
@@ -51,7 +52,7 @@ router.post('/message', async (req, res) => {
     // Known only now: the sources the answer cited
     const sources = citedSources(fullResponse, passages);
     res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
-    if (fullResponse) addExchange(sessionId, message, fullResponse, sources);
+    if (fullResponse) addExchange(sessionId, message, fullResponse, sources, mode);
 
     timings.total = elapsed();
     console.log(`Chat timings (ms): ${Object.entries(timings).map(([step, ms]) => `${step} ${ms}`).join(', ')}`);
@@ -76,12 +77,13 @@ router.get('/engines', async (req, res) => {
 
 /**
  * GET /api/chat/history?sessionId=...
- * The messages of one chat, to show it again
+ * The messages and mode of one chat, to show it again
  */
 router.get('/history', (req, res) => {
   const { sessionId } = req.query;
   if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
-  res.json({ messages: getConversation(sessionId).messages });
+  const { messages, mode } = getConversation(sessionId);
+  res.json({ messages, mode });
 });
 
 /**

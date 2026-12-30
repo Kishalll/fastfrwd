@@ -42,11 +42,11 @@ after(() => {
 
 beforeEach(() => { nvidia = () => streamOf(sse('ok')); });
 
-async function ask(sessionId, message) {
+async function ask(sessionId, message, extra = {}) {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId, message, apiKey: 'test' }),
+    body: JSON.stringify({ sessionId, message, apiKey: 'test', ...extra }),
   });
   const body = await res.text();
   return [...body.matchAll(/event: token\ndata: (.*)/g)].map((m) => JSON.parse(m[1]).token).join('');
@@ -127,4 +127,40 @@ test('asking about a source that is gone gives a clear error', async () => {
   });
   assert.equal(res.status, 404);
   assert.match((await res.json()).error, /no longer loaded/);
+});
+
+const systemText = () => sentMessages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+const history = async (id) => (await realFetch(`${base}/history?sessionId=${id}`)).json();
+
+test('a mode changes the answer style, and only for its own chat', async () => {
+  await ask('plain', 'hi');
+  const normal = systemText();
+  assert.doesNotMatch(normal, /ANSWER STYLE/);
+
+  await ask('coding', 'hi', { mode: 'code' });
+  assert.ok(systemText().startsWith(normal), 'the normal rules stay');
+  assert.match(systemText(), /ANSWER STYLE[^]*Teach through code/);
+
+  await ask('plain', 'hi again');
+  assert.equal(systemText(), normal);
+});
+
+test('a chat remembers its last mode', async () => {
+  await ask('modes', 'one', { mode: 'maths' });
+  assert.equal((await history('modes')).mode, 'maths');
+  await ask('modes', 'two', { mode: 'theory' });
+  assert.equal((await history('modes')).mode, 'theory');
+  await ask('modes', 'three', { mode: '' });
+  assert.equal((await history('modes')).mode, '');
+});
+
+test('an unknown mode is refused', async () => {
+  for (const mode of ['poetry', 'constructor']) {
+    const res = await realFetch(`${base}/message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'odd', message: 'hi', apiKey: 'test', mode }),
+    });
+    assert.equal(res.status, 400);
+  }
 });

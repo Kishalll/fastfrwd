@@ -288,9 +288,20 @@
             <label for="source-filter">Ask about</label>
             <select id="source-filter"></select>
           </div>
-          <div class="source-filter" id="engine-row" style="display:none">
-            <label for="engine">Answer with</label>
-            <select id="engine"></select>
+          <div class="source-filter chat-options">
+            <div id="engine-row" style="display:none">
+              <label for="engine">Answer with</label>
+              <select id="engine"></select>
+            </div>
+            <div>
+              <label for="mode">Mode</label>
+              <select id="mode">
+                <option value="">Normal</option>
+                <option value="code">Code</option>
+                <option value="maths">Maths</option>
+                <option value="theory">Theory</option>
+              </select>
+            </div>
           </div>
           <div class="input-wrapper">
             <textarea id="chat-input" placeholder="Ask a question about your loaded sources..." rows="1" aria-label="Chat message"></textarea>

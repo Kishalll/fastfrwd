@@ -916,6 +916,8 @@ input::placeholder { color: var(--text-muted); }
   font-size: var(--text-label); color: var(--text-muted);
 }
 .source-filter label { flex: none; }
+.chat-options { flex-wrap: wrap; column-gap: var(--space-lg); }
+.chat-options > div { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .source-filter select {
   min-width: 0; max-width: 100%; padding: 6px var(--space-md);
   background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border);

@@ -66,6 +66,7 @@ const els = {
   sourceFilter: $('#source-filter'),
   engineRow: $('#engine-row'),
   engine: $('#engine'),
+  mode: $('#mode'),
   settingsClose: $('#settings-close'),
   settingsBackHome: $('#settings-back-home'),
   settingsApiKeyInput: $('#settings-api-key-input'),
@@ -1520,7 +1521,7 @@ async function sendMessage() {
     const response = await fetch('/api/chat/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey, sourceId: els.sourceFilter.value, engine: els.engine.value }),
+      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey, sourceId: els.sourceFilter.value, engine: els.engine.value, mode: els.mode.value }),
     });
 
     if (!response.ok) {
@@ -1794,8 +1795,9 @@ function showSources(sources, triggerEl) {
 }
 
 // ===== SAVED CHATS =====
-function switchToChat(id, messages) {
+function switchToChat(id, { messages, mode }) {
   state.sessionId = id;
+  els.mode.value = mode || '';
   localStorage.setItem('session_id', id);
   closeSourcePanel();
   els.messages.innerHTML = '';
@@ -1810,11 +1812,11 @@ function switchToChat(id, messages) {
 async function showChat(id) {
   const response = await fetch(`/api/chat/history?sessionId=${encodeURIComponent(id)}`);
   if (!response.ok) throw new Error('the server did not answer');
-  switchToChat(id, (await response.json()).messages);
+  switchToChat(id, await response.json());
 }
 
 function startNewChat() {
-  switchToChat(crypto.randomUUID(), []);
+  switchToChat(crypto.randomUUID(), { messages: [] });
   els.chatsStatus.innerHTML = '';
   els.chatInput.focus();
 }
@@ -1886,7 +1888,7 @@ async function removeChat(id, title) {
 
   const response = await fetch(`/api/chat/chats/${encodeURIComponent(id)}`, { method: 'DELETE' });
   if (!response.ok && response.status !== 404) throw new Error('the chat could not be deleted');
-  if (id === state.sessionId) switchToChat(crypto.randomUUID(), []);
+  if (id === state.sessionId) switchToChat(crypto.randomUUID(), { messages: [] });
   await loadChats();
   setStatus(els.chatsStatus, 'Chat deleted.', 'success');
   (els.chatList.querySelector('button') || els.newChat).focus(); // the button that had focus is gone

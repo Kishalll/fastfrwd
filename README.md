@@ -27,6 +27,8 @@ If u have [OpenCode](https://opencode.ai), [Codex](https://developers.openai.com
 
 Ur chats are saved on ur own computer in `server/data/chats`. Open, continue or delete them in the Chats tab.
 
+Each chat has a mode: Normal, Code, Maths or Theory. It only changes how answers are written.
+
 **NOTE** - This is still under development . Feel free to Report bugs or Suggest a feature by Starting a [new discussion](https://github.com/Kishalll/fastfrwd/discussions)!
 
 ### Dev Notes:
