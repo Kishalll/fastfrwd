@@ -25,6 +25,8 @@ Search runs on ur own computer. The first video or file u add downloads the sear
 
 If u have [OpenCode](https://opencode.ai), [Codex](https://developers.openai.com/codex), [Claude Code](https://code.claude.com) or the [Antigravity CLI](https://antigravity.google) installed and logged in, u can pick them in the "Answer with" menu instead of NVIDIA. OpenCode only shows its free models, Codex uses ur ChatGPT plan, Claude Code ur Claude plan and Antigravity ur Google account, and each counts towards that plan's limits. Ur question and the matching parts of ur videos and files are sent to the model u pick. Some free models use that data to improve themselves.
 
+Ur chats are saved on ur own computer in `server/data/chats`. Open, continue or delete them in the Chats tab.
+
 **NOTE** - This is still under development . Feel free to Report bugs or Suggest a feature by Starting a [new discussion](https://github.com/Kishalll/fastfrwd/discussions)!
 
 ### Dev Notes:

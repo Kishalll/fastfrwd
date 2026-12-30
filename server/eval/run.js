@@ -14,12 +14,14 @@ import { scoreSearch, summarise, summariseAnswers } from './score.js';
 const here = import.meta.dirname;
 const dataDir = join(here, '..', 'data', 'eval');
 process.env.FASTFRWD_DATA_DIR = dataDir; // set before the store loads, so real sources are never touched
+fs.rmSync(join(dataDir, 'chats'), { recursive: true, force: true }); // every run starts with empty chats
 
 const { getVideoTranscript } = await import('../services/youtube.js');
 const { chunkText } = await import('../services/chunker.js');
 const { embedChunks } = await import('../services/indexer.js');
 const { default: store } = await import('../services/vectorStore.js');
-const { findPassages, toSearchQuestion, addExchange, getConversation } = await import('../services/ragEngine.js');
+const { findPassages, toSearchQuestion } = await import('../services/ragEngine.js');
+const { addExchange, getConversation } = await import('../services/chats.js');
 const { default: chatRoutes } = await import('../routes/chat.js');
 
 const args = process.argv.slice(2);

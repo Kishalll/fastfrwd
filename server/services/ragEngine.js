@@ -9,6 +9,7 @@ import { embedQuery, rerank } from './localModels.js';
 import { bm25Search, mergeRankings } from './search.js';
 import { withTitle } from './indexer.js';
 import vectorStore from './vectorStore.js';
+import { getConversation } from './chats.js';
 
 const SEARCH_DEPTH = 30; // results taken from each search before merging
 const RERANK_COUNT = 20;
@@ -20,9 +21,6 @@ const MAX_SCORE_GAP = 5;
 // The tag the model puts after what it used, like [S2] or [S1, S3].
 // Plain [2] would be confused with code such as mark[2]
 const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
-
-// Store conversation histories per session
-const conversations = new Map();
 
 const SYSTEM_PROMPT = `You are an expert teacher and tutor. Your role is to teach concepts from the knowledge base provided below. The student is completely new to this topic.
 
@@ -42,19 +40,6 @@ TEACHING RULES:
 13. Transcripts are spoken over pictures you cannot see, so numbers, steps and paths can be missing or garbled. Only state one from a source if a passage clearly gives it. If it does not, say it is not clear from the transcript. Never fill the gap with a guess.
 
 Remember: You are a patient, encouraging teacher. The student's understanding is your top priority.`;
-
-/**
- * Get or create a conversation session
- */
-export function getConversation(sessionId) {
-  if (!conversations.has(sessionId)) {
-    conversations.set(sessionId, {
-      messages: [],
-      createdAt: new Date().toISOString(),
-    });
-  }
-  return conversations.get(sessionId);
-}
 
 // Notes how many milliseconds passed since the previous step
 function startTimer() {
@@ -256,42 +241,4 @@ export function citedSources(answer, passages) {
     sources.set(sourceId, source);
   }
   return [...sources.values()];
-}
-
-/**
- * Save a question and its reply. Called once the reply is complete,
- * so a failed question never ends up in the history.
- */
-export function addExchange(sessionId, question, reply, sources) {
-  const timestamp = new Date().toISOString();
-  getConversation(sessionId).messages.push(
-    { role: 'user', content: question, timestamp },
-    { role: 'assistant', content: reply, sources, timestamp },
-  );
-}
-
-/**
- * Clear conversation history
- */
-export function clearConversation(sessionId) {
-  conversations.delete(sessionId);
-}
-
-/**
- * Clear all conversation sessions
- */
-export function clearAllConversations() {
-  conversations.clear();
-}
-
-/**
- * Get conversation stats
- */
-export function getConversationStats(sessionId) {
-  const conversation = conversations.get(sessionId);
-  if (!conversation) return { messageCount: 0 };
-  return {
-    messageCount: conversation.messages.length,
-    createdAt: conversation.createdAt,
-  };
 }

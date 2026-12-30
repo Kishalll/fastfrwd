@@ -519,6 +519,19 @@ input::placeholder { color: var(--text-muted); }
   box-shadow: 0 0 0 3px var(--warning-tint);
 }
 
+/* Chats */
+.chat-list { list-style: none; margin: 0; padding: 0; }
+.chat-list[inert] { opacity: 0.5; }
+.chat-list .video-item.active { border-color: var(--accent-border-emphasis); }
+.chat-open {
+  flex: 1; min-width: 0; min-height: 40px; padding: 0; background: none; border: none; border-radius: var(--radius-sm);
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.chat-open:focus-visible { box-shadow: var(--focus-ring); }
+.chat-open .video-title { flex: none; max-width: 100%; }
+.chats-empty { color: var(--text-secondary); font-size: 0.875rem; }
+
 .video-item .video-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
 .video-item.done .video-title { color: var(--text-primary); }
 .video-item .video-duration { color: var(--text-muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }

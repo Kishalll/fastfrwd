@@ -8,7 +8,6 @@ import { chunkText } from '../services/chunker.js';
 import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
 import { syncUploadItemOnSourceRemoval, clearUploadState } from './upload.js';
-import { clearAllConversations } from '../services/ragEngine.js';
 
 const router = Router();
 
@@ -447,8 +446,7 @@ router.delete('/clear', (req, res) => {
   vectorStore.clear();
   resetPlaylistState();
   clearUploadState();
-  clearAllConversations();
-  res.json({ message: 'All data cleared' });
+  res.json({ message: 'All sources cleared' });
 });
 
 export default router;

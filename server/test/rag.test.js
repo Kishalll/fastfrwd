@@ -4,7 +4,8 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { fake, resetFake } from './fake-models.js';
 
-const { processMessage, addExchange, citedSources } = await import('../services/ragEngine.js');
+const { processMessage, citedSources } = await import('../services/ragEngine.js');
+const { addExchange } = await import('../services/chats.js');
 const { default: store } = await import('../services/vectorStore.js');
 
 const realFetch = globalThis.fetch;

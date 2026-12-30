@@ -1,0 +1,67 @@
+/**
+ * Saved chats. Each one is its own JSON file, so a restart keeps them.
+ */
+
+import fs from 'fs';
+import { join } from 'path';
+import { DATA_DIR } from './dataDir.js';
+
+const DIR = join(DATA_DIR, 'chats');
+const TITLE_LENGTH = 100;
+
+const chats = new Map(); // id -> { id, createdAt, updatedAt, messages }
+
+for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.json')) : []) {
+  try {
+    const chat = JSON.parse(fs.readFileSync(join(DIR, name), 'utf-8'));
+    chats.set(chat.id, chat);
+  } catch (err) {
+    console.warn(`Skipped saved chat ${name}: ${err.message}`);
+  }
+}
+
+// The id comes from the page, encoding it keeps the file inside the folder
+const filePath = (id) => join(DIR, `${encodeURIComponent(id)}.json`);
+
+export function getConversation(id) {
+  return chats.get(id) || { messages: [] };
+}
+
+/**
+ * Save a question and its reply. Called once the reply is complete,
+ * so a failed question never ends up in the history.
+ */
+export function addExchange(id, question, reply, sources) {
+  const timestamp = new Date().toISOString();
+  const chat = chats.get(id) || { id, createdAt: timestamp, messages: [] };
+  chat.updatedAt = timestamp;
+  chat.messages.push(
+    { role: 'user', content: question, timestamp },
+    { role: 'assistant', content: reply, sources, timestamp },
+  );
+  chats.set(id, chat);
+
+  try {
+    // Rename last, so a crash cannot leave a half-written .json file
+    fs.mkdirSync(DIR, { recursive: true });
+    fs.writeFileSync(`${filePath(id)}.tmp`, JSON.stringify(chat));
+    fs.renameSync(`${filePath(id)}.tmp`, filePath(id));
+  } catch (err) {
+    console.warn(`This chat is gone after a restart, it could not be saved: ${err.message}`);
+  }
+}
+
+/**
+ * All chats for the list, last used first
+ */
+export function listChats() {
+  return [...chats.values()]
+    .map(({ id, updatedAt, messages }) => ({ id, updatedAt, title: messages[0].content.slice(0, TITLE_LENGTH) }))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export function deleteChat(id) {
+  if (!chats.has(id)) return false;
+  fs.rmSync(filePath(id), { force: true });
+  return chats.delete(id);
+}

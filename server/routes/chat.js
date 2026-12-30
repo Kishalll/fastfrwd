@@ -5,7 +5,8 @@
 import { Router } from 'express';
 import vectorStore from '../services/vectorStore.js';
 import { parseEngine, listAgents } from '../services/agents.js';
-import { processMessage, citedSources, addExchange, getConversation, clearConversation, getConversationStats } from '../services/ragEngine.js';
+import { processMessage, citedSources } from '../services/ragEngine.js';
+import { addExchange, getConversation, listChats, deleteChat } from '../services/chats.js';
 
 const router = Router();
 
@@ -50,7 +51,7 @@ router.post('/message', async (req, res) => {
     // Known only now: the sources the answer cited
     const sources = citedSources(fullResponse, passages);
     res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
-    addExchange(sessionId, message, fullResponse, sources);
+    if (fullResponse) addExchange(sessionId, message, fullResponse, sources);
 
     timings.total = elapsed();
     console.log(`Chat timings (ms): ${Object.entries(timings).map(([step, ms]) => `${step} ${ms}`).join(', ')}`);
@@ -75,7 +76,7 @@ router.get('/engines', async (req, res) => {
 
 /**
  * GET /api/chat/history?sessionId=...
- * Messages so far, so the page can show them again after a refresh
+ * The messages of one chat, to show it again
  */
 router.get('/history', (req, res) => {
   const { sessionId } = req.query;
@@ -84,22 +85,19 @@ router.get('/history', (req, res) => {
 });
 
 /**
- * POST /api/chat/clear
- * Clear conversation history
+ * GET /api/chat/chats
+ * Saved chats for the list, last used first
  */
-router.post('/clear', (req, res) => {
-  const { sessionId } = req.body;
-  if (sessionId) clearConversation(sessionId);
-  res.json({ message: 'Conversation cleared' });
+router.get('/chats', (req, res) => {
+  res.json({ chats: listChats() });
 });
 
 /**
- * POST /api/chat/stats
- * Get conversation statistics
+ * DELETE /api/chat/chats/:id
  */
-router.post('/stats', (req, res) => {
-  const { sessionId } = req.body;
-  res.json(getConversationStats(sessionId));
+router.delete('/chats/:id', (req, res) => {
+  if (!deleteChat(req.params.id)) return res.status(404).json({ error: 'That chat is already gone' });
+  res.json({ message: 'Chat deleted' });
 });
 
 export default router;

@@ -74,7 +74,6 @@ const els = {
   settingsKeyStatus: $('#settings-key-status'),
   settingsStatus: $('#settings-status'),
   settingsClearSources: $('#settings-clear-sources'),
-  settingsClearChat: $('#settings-clear-chat'),
   apiKeyInput: $('#api-key-input'),
   apiKeySave: $('#api-key-save'),
   apiModalClose: $('#api-modal-close'),
@@ -101,7 +100,10 @@ const els = {
   welcomeScreen: $('#welcome-screen'),
   chatInput: $('#chat-input'),
   sendBtn: $('#send-btn'),
-  clearChat: $('#clear-chat'),
+  newChat: $('#new-chat'),
+  chatList: $('#chat-list'),
+  chatsEmpty: $('#chats-empty'),
+  chatsStatus: $('#chats-status'),
   changeKey: $('#change-key'),
   chatSubtitle: $('#chat-subtitle'),
   statSources: $('#stat-sources'),
@@ -136,7 +138,7 @@ async function init() {
   setupEventListeners();
   initSourcePanelAccessibility();
   switchTab('playlist');
-  await restoreChat();
+  await Promise.all([showChat(state.sessionId), loadChats()]).catch(() => {}); // server not ready yet
   await loadEngines();
 
   // Check if server has a working API key configured in .env
@@ -185,18 +187,6 @@ async function loadEngines() {
     els.engine.value = [...els.engine.options].some((o) => o.value === saved) ? saved : '';
     els.engineRow.style.display = '';
   } catch (e) { /* NVIDIA still works */ }
-}
-
-async function restoreChat() {
-  try {
-    const response = await fetch(`/api/chat/history?sessionId=${encodeURIComponent(state.sessionId)}`);
-    const { messages } = await response.json();
-    for (const { role, content, sources } of messages) {
-      const msgEl = appendMessage(role, content);
-      if (sources?.length > 0) addSourceBadges(msgEl, sources);
-    }
-    els.welcomeScreen.classList.toggle('hidden', messages.length > 0);
-  } catch (e) { /* server not ready yet */ }
 }
 
 async function refreshKnowledgeAndSnapshots(showResumePrompt) {
@@ -520,12 +510,6 @@ function setupEventListeners() {
   if (els.confirmAccept) els.confirmAccept.addEventListener('click', () => closeConfirmDialog(true));
   els.engine.addEventListener('change', () => localStorage.setItem('engine', els.engine.value));
   els.confirmAlt.addEventListener('click', () => closeConfirmDialog('alt'));
-  if (els.settingsClearChat) {
-    els.settingsClearChat.addEventListener('click', async () => {
-      await clearChat();
-      setStatus(els.settingsStatus, 'Chat cleared.', 'success');
-    });
-  }
 
   // Sidebar
   els.sidebarToggle.addEventListener('click', toggleSidebar);
@@ -564,7 +548,8 @@ function setupEventListeners() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
   els.chatInput.addEventListener('input', autoResizeTextarea);
-  els.clearChat.addEventListener('click', clearChat);
+  els.newChat.addEventListener('click', startNewChat);
+  els.chatList.addEventListener('click', onChatListClick);
   if (els.welcomeScreen) {
     els.welcomeScreen.addEventListener('click', handleStarterPromptClick);
   }
@@ -1519,6 +1504,7 @@ async function sendMessage() {
   if (!els.engine.value && !requireApiKey('Add API key in Settings before sending a message.')) return;
 
   state.isStreaming = true;
+  lockChats(true);
   els.sendBtn.disabled = true;
   els.chatInput.value = '';
   els.chatInput.style.height = 'auto';
@@ -1699,6 +1685,8 @@ async function sendMessage() {
   }
 
   state.isStreaming = false;
+  lockChats(false);
+  loadChats().catch(() => {}); // the answer is on screen, the list can wait
   syncApiKeyDependentUI();
   els.chatInput.focus();
 }
@@ -1805,28 +1793,110 @@ function showSources(sources, triggerEl) {
   openSourcePanel(triggerEl);
 }
 
-async function clearChat() {
+// ===== SAVED CHATS =====
+function switchToChat(id, messages) {
+  state.sessionId = id;
+  localStorage.setItem('session_id', id);
   closeSourcePanel();
-  const oldSessionId = state.sessionId;
-  state.sessionId = crypto.randomUUID();
-  localStorage.setItem('session_id', state.sessionId);
   els.messages.innerHTML = '';
-  els.welcomeScreen.classList.remove('hidden');
+  for (const { role, content, sources } of messages) {
+    const msgEl = appendMessage(role, content);
+    if (sources?.length > 0) addSourceBadges(msgEl, sources);
+  }
+  els.welcomeScreen.classList.toggle('hidden', messages.length > 0);
+  markOpenChat();
+}
 
+async function showChat(id) {
+  const response = await fetch(`/api/chat/history?sessionId=${encodeURIComponent(id)}`);
+  if (!response.ok) throw new Error('the server did not answer');
+  switchToChat(id, (await response.json()).messages);
+}
+
+function startNewChat() {
+  switchToChat(crypto.randomUUID(), []);
+  els.chatsStatus.innerHTML = '';
+  els.chatInput.focus();
+}
+
+async function loadChats() {
+  const { chats } = await (await fetch('/api/chat/chats')).json();
+  els.chatList.replaceChildren(...chats.map(({ id, title, updatedAt }) => {
+    const row = document.createElement('li');
+    row.className = 'video-item';
+    row.dataset.chatId = id;
+    row.innerHTML = `
+      <button type="button" class="chat-open">
+        <span class="video-title"></span>
+        <span class="video-duration">${new Date(updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+      </button>
+      <button type="button" class="source-remove-btn" title="Delete this chat">${TRASH_ICON}</button>
+    `;
+    row.querySelector('.video-title').textContent = title;
+    row.querySelector('.chat-open').title = title;
+    row.querySelector('.source-remove-btn').setAttribute('aria-label', `Delete chat: ${title}`);
+    return row;
+  }));
+  els.chatsEmpty.classList.toggle('hidden', chats.length > 0);
+  markOpenChat();
+}
+
+function markOpenChat() {
+  for (const row of els.chatList.children) {
+    const isOpen = row.dataset.chatId === state.sessionId;
+    row.classList.toggle('active', isOpen);
+    row.querySelector('.chat-open').setAttribute('aria-current', isOpen);
+  }
+}
+
+// Switching away while an answer is written would lose sight of it
+function lockChats(locked) {
+  els.newChat.disabled = locked;
+  els.chatList.inert = locked;
+}
+
+async function onChatListClick(event) {
+  const row = event.target.closest('.video-item');
+  const button = event.target.closest('button');
+  if (!row || !button) return;
+
+  const { chatId } = row.dataset;
+  els.chatsStatus.innerHTML = '';
   try {
-    await fetch('/api/chat/clear', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: oldSessionId }),
-    });
-  } catch (e) { /* ignore */ }
+    if (button.classList.contains('chat-open')) {
+      await showChat(chatId);
+      // On a small screen the sidebar covers the chat
+      if (state.sidebarOpen && window.matchMedia('(max-width: 768px)').matches) toggleSidebar();
+    } else {
+      await removeChat(chatId, row.querySelector('.video-title').textContent);
+    }
+  } catch (err) {
+    setStatus(els.chatsStatus, `That did not work: ${err.message}`, 'error');
+  }
+}
+
+async function removeChat(id, title) {
+  const confirmed = await showConfirmDialog({
+    title: 'Delete this chat?',
+    message: 'Its questions and answers are deleted for good. Your sources stay.',
+    detail: title,
+    confirmText: 'Delete chat',
+  });
+  if (!confirmed) return;
+
+  const response = await fetch(`/api/chat/chats/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (!response.ok && response.status !== 404) throw new Error('the chat could not be deleted');
+  if (id === state.sessionId) switchToChat(crypto.randomUUID(), []);
+  await loadChats();
+  setStatus(els.chatsStatus, 'Chat deleted.', 'success');
+  (els.chatList.querySelector('button') || els.newChat).focus(); // the button that had focus is gone
 }
 
 async function clearAllSourcesFromSettings() {
   const confirmed = await showConfirmDialog({
     title: 'Clear all sources?',
-    message: 'This removes playlist transcripts, uploaded document chunks, and chat memory.',
-    detail: 'Your API key stays connected.',
+    message: 'This removes all playlist transcripts and uploaded files.',
+    detail: 'Your chats and API key stay.',
     confirmText: 'Clear sources',
   });
   if (!confirmed) return;
@@ -1861,15 +1931,9 @@ async function clearAllSourcesFromSettings() {
     els.fileList.innerHTML = '';
     els.playlistStatus.innerHTML = '';
     els.uploadStatus.innerHTML = '';
-    els.messages.innerHTML = '';
-    els.welcomeScreen.classList.remove('hidden');
-    closeSourcePanel();
-
-    state.sessionId = crypto.randomUUID();
-    localStorage.setItem('session_id', state.sessionId);
 
     await refreshKnowledgeAndSnapshots(false);
-    setStatus(els.settingsStatus, 'All sources cleared. Workspace reset complete.', 'success');
+    setStatus(els.settingsStatus, 'All sources cleared. Your chats are still in the Chats tab.', 'success');
   } catch (err) {
     setStatus(els.settingsStatus, `Could not clear all sources: ${err.message}`, 'error');
   } finally {
