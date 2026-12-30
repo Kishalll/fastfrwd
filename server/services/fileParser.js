@@ -50,7 +50,8 @@ export async function parseFile(filePath, originalName) {
 
 async function parsePDF(filePath) {
   const buffer = fs.readFileSync(filePath);
-  const data = await pdfParse(buffer);
+  // Node keeps small files in shared memory, where pdf-parse reads the wrong bytes. A copy is safe.
+  const data = await pdfParse(new Uint8Array(buffer));
   
   const text = data.text.trim();
   const numPages = data.numpages;
@@ -60,7 +61,7 @@ async function parsePDF(filePath) {
   if (text.length < 50) {
     // If it's a large file (>50KB) or has multiple pages, it's almost certainly an image scan
     if (sizeBytes > 50000 || numPages > 1) {
-      throw new Error('Flat Scanned PDF detected. Please use <a href="https://www.ilovepdf.com/ocr-pdf" target="_blank">iLovePDF OCR</a> to convert this image-based PDF into searchable text before uploading.');
+      throw new Error('This PDF is a scan, so it has no text to read. Make it searchable first, for example at ilovepdf.com/ocr-pdf, then upload it again.');
     } else {
       throw new Error('Completely Empty PDF. No text could be extracted.');
     }
