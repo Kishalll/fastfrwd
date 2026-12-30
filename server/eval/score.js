@@ -33,3 +33,35 @@ export function summarise(rows) {
     wrongVideos: average((r) => r.wrongVideos),
   };
 }
+
+/**
+ * Rough check of a written answer: does it state the key fact, and are the badges right?
+ */
+export function scoreAnswer({ moments, expect, avoid }, { answer, badges }) {
+  const right = new Set(moments.map((m) => m.title));
+  return {
+    fact: new RegExp(expect, 'i').test(answer) && !(avoid && new RegExp(avoid, 'i').test(answer)),
+    rightBadge: badges.some((b) => right.has(b)),
+    wrongBadges: badges.filter((b) => !right.has(b)).length,
+  };
+}
+
+/**
+ * Totals over all answers. Off-topic ones should say so and show no badges.
+ */
+export function summariseAnswers(questions, answers, titles) {
+  const find = (q) => answers.find((a) => a.id === q.id);
+  const onTopic = questions.filter((q) => q.moments).map((q) => ({
+    id: q.id, ...scoreAnswer({ ...q, moments: q.moments.map((m) => ({ title: titles[m.video] })) }, find(q)),
+  }));
+  const offTopic = questions.filter((q) => !q.moments).map(find);
+  const count = (list, test) => `${list.filter(test).length}/${list.length}`;
+  return {
+    keyFact: count(onTopic, (r) => r.fact),
+    factMissing: onTopic.filter((r) => !r.fact).map((r) => r.id).join(' '),
+    rightVideoShown: count(onTopic, (r) => r.rightBadge),
+    wrongBadges: Number((onTopic.reduce((n, r) => n + r.wrongBadges, 0) / onTopic.length).toFixed(2)),
+    offTopicBadges: offTopic.reduce((n, a) => n + a.badges.length, 0) / offTopic.length,
+    offTopicSaysSo: count(offTopic, (a) => /not (from|in|covered|part of)|n't (in|from|covered|have)/i.test(a.answer.slice(0, 400))),
+  };
+}

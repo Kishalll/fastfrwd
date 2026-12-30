@@ -4,7 +4,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { fake, resetFake } from './fake-models.js';
 
-const { processMessage, addExchange } = await import('../services/ragEngine.js');
+const { processMessage, addExchange, citedSources } = await import('../services/ragEngine.js');
 const { default: store } = await import('../services/vectorStore.js');
 
 const realFetch = globalThis.fetch;
@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 
 const reply = (content) => () => Response.json({ choices: [{ message: { content } }] });
-const names = ({ sources }) => sources.map((s) => s.source);
+const names = ({ passages }) => [...new Set(passages.map((p) => p.metadata.sourceName))];
 const context = () => prompt.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
 
 test('only related videos are used as sources', async () => {
@@ -79,5 +79,24 @@ test('every search step is timed', async () => {
 test('the reranker reads the title, the prompt keeps the plain text', async () => {
   await processMessage('s7', 'explain pointers', 'key');
   assert.ok(fake.reranked.includes('pointers\npointers hold an address'));
-  assert.match(context(), /"pointers"\]\npointers hold an address/);
+  assert.match(context(), /\[S1\] Video "pointers"\npointers hold an address/);
+});
+
+const passage = (sourceName, similarity) => ({ text: `${sourceName} text`, similarity, metadata: { sourceId: sourceName, sourceName, sourceType: 'video' } });
+
+test('only cited passages become sources', () => {
+  const passages = [passage('a', 0.5), passage('b', 0.6), passage('a', 0.9), passage('c', 0.7)];
+  const sources = citedSources('First [S1]. Then [S3, S2], and again [S1].', passages);
+  assert.deepEqual(sources.map((s) => [s.source, s.numbers, s.similarity]), [['a', [1, 3], 90], ['b', [2], 60]]);
+});
+
+test('code and unknown numbers are not mistaken for citations', () => {
+  assert.deepEqual(citedSources('mark[1] = true, order [1, 2, 3], and [S9]', [passage('a', 0.5)]), []);
+});
+
+test('old citations are not repeated to the model, their numbers no longer match', async () => {
+  addExchange('s8', 'what are pointers', 'They hold an address [S2].', []);
+  rewrite = reply('explain loops');
+  await processMessage('s8', 'and loops?', 'key');
+  assert.ok(prompt.some((m) => m.content === 'They hold an address.'));
 });

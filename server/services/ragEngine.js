@@ -16,6 +16,10 @@ const MAX_PASSAGES = 8;
 // Measured on 27 questions over 10 lecture videos: 5 never dropped the right video, 4 did.
 const MAX_SCORE_GAP = 5;
 
+// The tag the model puts after what it used, like [S2] or [S1, S3].
+// Plain [2] would be confused with code such as mark[2]
+const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
+
 // Store conversation histories per session
 const conversations = new Map();
 
@@ -25,15 +29,16 @@ TEACHING RULES:
 1. ALWAYS explain step-by-step, starting from the very basics. Build up gradually.
 2. Use simple analogies and real-world examples to make concepts click.
 3. After explaining a key concept, ask the student a verification question to check understanding.
-4. Include practice problems and worked examples when relevant.
+4. Include practice problems and worked examples when relevant. Say when an example is your own and not from the sources.
 5. Be CONCISE yet THOROUGH — every sentence must add value. No fluff.
-6. Reference which video or document your information comes from (use the source tags).
-7. If the student asks something NOT covered in the knowledge base, say so honestly and explain what you do know that's related.
+6. Every passage has a tag like [S2]. Put the tag right after each thing you took from that passage, including quotes and worked examples. Never tag something the passage does not say.
+7. If the passages do not answer the question, start with one sentence telling the student clearly that this is not from "your sources". Then answer the question fully from your general knowledge, whatever the topic is, without any tags. Do not refuse and do not list the sources.
 8. Respond in English.
 9. Format your responses well — use headings, bullet points, numbered lists, and code blocks where appropriate.
 10. When solving problems, show each step clearly and explain WHY each step is taken.
 11. If a concept has prerequisites, briefly mention what the student should know first.
 12. When listing available sources, list UNIQUE source names only (no duplicates).
+13. Transcripts are spoken over pictures you cannot see, so numbers, steps and paths can be missing or garbled. Only state one from a source if a passage clearly gives it. If it does not, say it is not clear from the transcript. Never fill the gap with a guess.
 
 Remember: You are a patient, encouraging teacher. The student's understanding is your top priority.`;
 
@@ -113,6 +118,8 @@ export async function findPassages(question, lap = () => {}) {
   }
 }
 
+const sourceLabel = (type, name) => `${type === 'video' ? 'Video' : 'File'} "${name}"`;
+
 /**
  * Process a user message through the RAG pipeline
  * Returns a readable stream of the AI response
@@ -122,7 +129,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
 
   // 1. Retrieve relevant context from vector store
   let contextText = '';
-  let retrievedSources = [];
+  let passages = [];
   const { timings, lap } = startTimer();
 
   const asksForSourceList = /\b(source|sources|what can you access|available sources|knowledge base|what do you have)\b/i.test(userMessage);
@@ -130,49 +137,13 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   if (vectorStore.size > 0) {
     const question = await toSearchQuestion(conversation.messages, userMessage, apiKey);
     lap('rewrite');
-    const results = await findPassages(question, lap);
+    passages = await findPassages(question, lap);
 
-    const uniqueSourceMap = new Map();
-    for (const r of results) {
-      const sourceId = r.metadata.sourceId || r.metadata.sourceName || 'unknown_source';
-      const sourceName = r.metadata.sourceName || r.metadata.sourceId || 'Unknown source';
-      const existing = uniqueSourceMap.get(sourceId);
-
-      if (!existing || r.similarity > existing._sim) {
-        uniqueSourceMap.set(sourceId, {
-          sourceId,
-          source: sourceName,
-          type: r.metadata.sourceType,
-          similarity: Math.round(r.similarity * 100),
-          text: r.text.substring(0, 200) + '...',
-          _sim: r.similarity,
-        });
-      }
-    }
-
-    retrievedSources = Array.from(uniqueSourceMap.values())
-      .sort((a, b) => b._sim - a._sim)
-      .map(({ _sim, ...source }) => source);
-
-    contextText = results.map((r) => {
-      const source = r.metadata.sourceName || r.metadata.sourceId;
-      const type = r.metadata.sourceType === 'video' ? '🎥 Video' : '📄 File';
-      return `[Context Chunk — ${type} — "${source}"]\n${r.text}`;
-    }).join('\n\n---\n\n');
-
-    const sourceCatalog = retrievedSources.map((s, i) => {
-      const type = s.type === 'video' ? 'Video' : 'File';
-      return `${i + 1}. ${type} — ${s.source}`;
-    }).join('\n');
-
-    contextText += `\n\n---\n\n[UNIQUE SOURCE CATALOG]\n${sourceCatalog}`;
+    contextText = passages.map((p, i) => `[S${i + 1}] ${sourceLabel(p.metadata.sourceType, p.metadata.sourceName)}\n${p.text}`).join('\n\n---\n\n');
 
     if (asksForSourceList) {
       const allSources = vectorStore.getSources();
-      const globalCatalog = allSources.map((s, i) => {
-        const type = s.type === 'video' ? 'Video' : 'File';
-        return `${i + 1}. ${type} — ${s.name || s.id}`;
-      }).join('\n');
+      const globalCatalog = allSources.map((s) => sourceLabel(s.type, s.name || s.id)).join('\n');
 
       contextText += `\n\n---\n\n[COMPLETE KNOWLEDGE BASE SOURCES]\n${globalCatalog}`;
     }
@@ -187,7 +158,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   if (contextText) {
     messages.push({
       role: 'system',
-      content: `KNOWLEDGE BASE (retrieved relevant sections):\n\n${contextText}\n\nUse this knowledge base to answer the student's question. Always cite which source you're drawing from. If the user asks for available sources, use the UNIQUE SOURCE CATALOG or COMPLETE KNOWLEDGE BASE SOURCES and do not repeat duplicates.`,
+      content: `KNOWLEDGE BASE (retrieved relevant sections):\n\n${contextText}\n\nUse these passages to answer the student's question and tag what you take from them. If the user asks for available sources, use the COMPLETE KNOWLEDGE BASE SOURCES.`,
     });
   } else {
     messages.push({
@@ -201,7 +172,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   for (const msg of recentMessages) {
     messages.push({
       role: msg.role,
-      content: msg.content,
+      content: msg.content.replace(CITATION, ''), // the numbers belong to an older search
     });
   }
   messages.push({ role: 'user', content: userMessage });
@@ -211,10 +182,34 @@ export async function processMessage(sessionId, userMessage, apiKey) {
 
   return {
     stream,
-    sources: retrievedSources,
+    passages,
     timings,
     conversationLength: conversation.messages.length,
   };
+}
+
+/**
+ * The sources a finished answer really used, going by its [S2] tags
+ */
+export function citedSources(answer, passages) {
+  const cited = (answer.match(CITATION) || []).flatMap(tag => tag.match(/\d+/g).map(Number));
+  const sources = new Map();
+
+  for (const number of [...new Set(cited)].sort((a, b) => a - b)) {
+    const passage = passages[number - 1];
+    if (!passage) continue;
+
+    const { sourceId, sourceName, sourceType } = passage.metadata;
+    const similarity = Math.round(passage.similarity * 100);
+    const source = sources.get(sourceId) || { sourceId, source: sourceName, type: sourceType, numbers: [], similarity: 0 };
+    source.numbers.push(number);
+    if (similarity > source.similarity) {
+      source.similarity = similarity;
+      source.text = passage.text.substring(0, 200) + '...';
+    }
+    sources.set(sourceId, source);
+  }
+  return [...sources.values()];
 }
 
 /**

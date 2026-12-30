@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
-import { scoreSearch, summarise } from './score.js';
+import { scoreSearch, summarise, summariseAnswers } from './score.js';
 
 const here = import.meta.dirname;
 const dataDir = join(here, '..', 'data', 'eval');
@@ -122,6 +122,7 @@ const answers = searchOnly ? [] : await runAnswers();
 server.close();
 console.log = log;
 
+const titles = Object.fromEntries(readJson(join(here, 'library.json')).map((v) => [v.id, v.title]));
 const broad = searches.filter((r) => r.type === 'broad');
 const offTopic = answers.filter((r) => r.type === 'off-topic');
 const timings = {};
@@ -134,7 +135,7 @@ const result = {
   scores: {
     ...summarise(searches),
     broadMoments: `${broad.reduce((n, r) => n + r.found, 0)}/${broad.reduce((n, r) => n + r.moments, 0)}`,
-    ...(searchOnly ? {} : { offTopicBadges: offTopic.reduce((n, r) => n + r.badges.length, 0) / offTopic.length }),
+    ...(searchOnly ? {} : summariseAnswers(questions, answers, titles)),
   },
   ranks: Object.fromEntries(searches.map((r) => [r.id, r.rank])),
   timings,

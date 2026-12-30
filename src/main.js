@@ -1696,7 +1696,8 @@ function addSourceBadges(msgEl, sources) {
     const badge = document.createElement('button');
     badge.type = 'button';
     badge.className = 'source-badge';
-    badge.textContent = `${s.source || `Source ${i + 1}`} (${s.similarity}%)`;
+    const tags = (s.numbers || []).map((n) => `[S${n}]`).join(' ');
+    badge.textContent = `${tags} ${s.source || `Source ${i + 1}`} (${s.similarity}%)`.trim();
     badge.setAttribute('aria-label', `View source ${s.source || `Source ${i + 1}`}`);
     badge.setAttribute('aria-controls', 'source-panel');
     badge.setAttribute('aria-expanded', 'false');

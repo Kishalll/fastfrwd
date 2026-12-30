@@ -1,0 +1,103 @@
+{
+  "chunks": 99,
+  "scores": {
+    "top1": 0.474,
+    "top3": 0.737,
+    "sent": 0.868,
+    "mrr": 0.611,
+    "wrongVideos": 1.763,
+    "broadMoments": "22/28",
+    "keyFact": "37/38",
+    "factMissing": "10",
+    "rightVideoShown": "37/38",
+    "wrongBadges": 0.21,
+    "offTopicBadges": 0,
+    "offTopicSaysSo": "2/2"
+  },
+  "ranks": {
+    "1": 3,
+    "2": null,
+    "3": 3,
+    "4": null,
+    "5": 1,
+    "6": 6,
+    "7": 1,
+    "8": 1,
+    "9": 1,
+    "10": 2,
+    "11": 3,
+    "12": 2,
+    "13": 3,
+    "16": 1,
+    "17": null,
+    "18": 2,
+    "19": 1,
+    "20": null,
+    "21": 1,
+    "22": 1,
+    "23": 1,
+    "24": 4,
+    "25": null,
+    "26": 1,
+    "27": 1,
+    "28": 1,
+    "29": 2,
+    "30": 1,
+    "31": 4,
+    "32": 1,
+    "33": 3,
+    "34": 1,
+    "35": 1,
+    "36": 1,
+    "37": 2,
+    "38": 7,
+    "39": 1,
+    "40": 4
+  },
+  "timings": {
+    "rewrite": {
+      "median": 0,
+      "slowest": 686
+    },
+    "embed": {
+      "median": 7,
+      "slowest": 15
+    },
+    "semantic": {
+      "median": 0,
+      "slowest": 0
+    },
+    "bm25": {
+      "median": 7,
+      "slowest": 39
+    },
+    "merge": {
+      "median": 0,
+      "slowest": 0
+    },
+    "rerank": {
+      "median": 919,
+      "slowest": 1050
+    },
+    "firstWord": {
+      "median": 1435,
+      "slowest": 2098
+    },
+    "total": {
+      "median": 4111,
+      "slowest": 10797
+    }
+  },
+  "offTopic": [
+    {
+      "id": 14,
+      "badges": [],
+      "answer": "This question is not covered by the provided sources, which focus on neural networks, transformers, and deep learning concepts. However, I'm happy to share a classic, reliable banana bread recipe from general knowledge!\n\n---\n\n### **Classic Banana Bread Recipe**\n\n**Prep time:** 10 minutes  \n**Bake time:** 55–65 minutes  \n**Yields:** 1 loaf (9×5 inch)\n\n---\n\n#### **Ingredients**\n\n**Wet ingredients:**"
+    },
+    {
+      "id": 15,
+      "badges": [],
+      "answer": "The passages provided are about the **Ford-Fulkerson algorithm** (for maximum flow) and **Transformers/Word Embeddings**. They do not contain information about **Dijkstra's algorithm** or the **Bellman-Ford algorithm** (which are for shortest paths).\n\nSince this is not covered in your sources, I will explain the difference from general knowledge.\n\n---\n\n## Dijkstra vs. Bellman-Ford: Key Differences"
+    }
+  ]
+}

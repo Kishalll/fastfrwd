@@ -9,7 +9,8 @@
         "time": "2:12",
         "quote": "the bottleneck capacity will be eight"
       }
-    ]
+    ],
+    "expect": "\\b8\\b"
   },
   {
     "id": 2,
@@ -21,7 +22,8 @@
         "time": "3:15",
         "quote": "if you subtract flow from capacity"
       }
-    ]
+    ],
+    "expect": "capacity\\W{0,8}(−|-|minus)\\W{0,8}(current )?flow"
   },
   {
     "id": 3,
@@ -33,7 +35,8 @@
         "time": "4:06",
         "quote": "I should consider the residual capacity"
       }
-    ]
+    ],
+    "expect": "residual"
   },
   {
     "id": 4,
@@ -45,7 +48,8 @@
         "time": "5:46",
         "quote": "another one is non zero backward edge"
       }
-    ]
+    ],
+    "expect": "non.?zero|flow.{0,60}(>\\W*0|positive|cancel)"
   },
   {
     "id": 5,
@@ -57,7 +61,9 @@
         "time": "7:25",
         "quote": "will become 14"
       }
-    ]
+    ],
+    "expect": "(becomes|is|=|total)\\W{0,20}14\\b",
+    "avoid": "(becomes|is)\\W{0,6}19\\b"
   },
   {
     "id": 6,
@@ -69,7 +75,8 @@
         "time": "7:35",
         "quote": "should have the same inflow and outflow"
       }
-    ]
+    ],
+    "expect": "inflow.{0,40}outflow"
   },
   {
     "id": 7,
@@ -81,7 +88,8 @@
         "time": "12:00",
         "quote": "I cannot suggest any other augmenting path"
       }
-    ]
+    ],
+    "expect": "no (more |other )?(augmenting )?path|cannot find|can't find"
   },
   {
     "id": 8,
@@ -93,7 +101,8 @@
         "time": "12:08",
         "quote": "the answer will be 19"
       }
-    ]
+    ],
+    "expect": "\\b19\\b"
   },
   {
     "id": 9,
@@ -115,7 +124,8 @@
         "time": "12:08",
         "quote": "the answer will be 19"
       }
-    ]
+    ],
+    "expect": "\\b19\\b"
   },
   {
     "id": 10,
@@ -147,7 +157,8 @@
         "time": "10:44",
         "quote": "I can select another path like this"
       }
-    ]
+    ],
+    "expect": "S\\W+A\\W+D\\W+B\\W+T\\b[^]*S\\W+C\\W+D\\W+B\\W+T\\b"
   },
   {
     "id": 11,
@@ -169,7 +180,8 @@
         "time": "7:35",
         "quote": "should have the same inflow and outflow"
       }
-    ]
+    ],
+    "expect": "bottleneck|residual"
   },
   {
     "id": 12,
@@ -193,7 +205,8 @@
         "quote": "the bottleneck capacity would be 2 here"
       }
     ],
-    "searchAs": "How does the residual capacity of individual edges determine the maximum flow that can be pushed through an entire augmenting path?"
+    "searchAs": "How does the residual capacity of individual edges determine the maximum flow that can be pushed through an entire augmenting path?",
+    "expect": "bottleneck|smallest|minimum"
   },
   {
     "id": 13,
@@ -207,7 +220,8 @@
         "quote": "backward movement is not possible"
       }
     ],
-    "searchAs": "So why couldn't they go backwards along that edge at the end?"
+    "searchAs": "So why couldn't they go backwards along that edge at the end?",
+    "expect": "flow.{0,60}\\b(0|zero)\\b"
   },
   {
     "id": 14,
@@ -229,7 +243,8 @@
         "time": "6:50",
         "quote": "helps you from overshooting"
       }
-    ]
+    ],
+    "expect": "proportional|smaller"
   },
   {
     "id": 17,
@@ -241,7 +256,8 @@
         "time": "10:09",
         "quote": "artificial neurons have continuously ranging activations"
       }
-    ]
+    ],
+    "expect": "continuous|smooth"
   },
   {
     "id": 18,
@@ -253,7 +269,8 @@
         "time": "15:23",
         "quote": "confidently gives you some nonsense answer"
       }
-    ]
+    ],
+    "expect": "confiden"
   },
   {
     "id": 19,
@@ -275,7 +292,8 @@
         "time": "10:20",
         "quote": "some multiple of the negative gradient"
       }
-    ]
+    ],
+    "expect": "negative.{0,30}gradient|downhill"
   },
   {
     "id": 20,
@@ -289,7 +307,8 @@
         "quote": "classifying about 96% of the new images"
       }
     ],
-    "searchAs": "How accurate is the network on normal, clean digit images?"
+    "searchAs": "How accurate is the network on normal, clean digit images?",
+    "expect": "96\\W{0,3}%"
   },
   {
     "id": 21,
@@ -301,7 +320,8 @@
         "time": "20:18",
         "quote": "losing the thread of conversation"
       }
-    ]
+    ],
+    "expect": "context (size|window)"
   },
   {
     "id": 22,
@@ -313,7 +333,8 @@
         "time": "15:18",
         "quote": "adding this woman minus man direction"
       }
-    ]
+    ],
+    "expect": "woman.{0,20}man"
   },
   {
     "id": 23,
@@ -325,7 +346,8 @@
         "time": "12:12",
         "quote": "The weights are the actual brains"
       }
-    ]
+    ],
+    "expect": "learned|training"
   },
   {
     "id": 24,
@@ -352,7 +374,8 @@
         "time": "5:24",
         "quote": "baked into the very last vector"
       }
-    ]
+    ],
+    "expect": "attention"
   },
   {
     "id": 25,
@@ -366,7 +389,8 @@
         "quote": "trained with a context size of 2048"
       }
     ],
-    "searchAs": "How big was that limit for GPT-3?"
+    "searchAs": "How big was that limit for GPT-3?",
+    "expect": "2,?048"
   },
   {
     "id": 26,
@@ -378,7 +402,8 @@
         "time": "11:52",
         "quote": "they could kind of give away the answer"
       }
-    ]
+    ],
+    "expect": "cheat|give away|future|answer"
   },
   {
     "id": 27,
@@ -390,7 +415,8 @@
         "time": "2:42",
         "quote": "a well-trained attention block calculates what you need to add"
       }
-    ]
+    ],
+    "expect": "context"
   },
   {
     "id": 28,
@@ -402,7 +428,8 @@
         "time": "12:08",
         "quote": "the columns wouldn't add up to one anymore"
       }
-    ]
+    ],
+    "expect": "add up to one|sum to 1|add up to 1|e\\^0"
   },
   {
     "id": 29,
@@ -424,7 +451,8 @@
         "time": "13:47",
         "quote": "what we call the value matrix"
       }
-    ]
+    ],
+    "expect": "query"
   },
   {
     "id": 30,
@@ -438,7 +466,8 @@
         "quote": "there would typically be no masking"
       }
     ],
-    "searchAs": "Do translation models do that too?"
+    "searchAs": "Do translation models do that too?",
+    "expect": "cross-attention|no masking|not? mask"
   },
   {
     "id": 31,
@@ -450,7 +479,8 @@
         "time": "1:36",
         "quote": "having one array that is a mark array"
       }
-    ]
+    ],
+    "expect": "mark"
   },
   {
     "id": 32,
@@ -462,7 +492,8 @@
         "time": "5:43",
         "quote": "it will backtrack to DFS 6"
       }
-    ]
+    ],
+    "expect": "backtrack"
   },
   {
     "id": 33,
@@ -474,7 +505,8 @@
         "time": "8:15",
         "quote": "the sequence will be 1 2 3 6 5"
       }
-    ]
+    ],
+    "expect": "1\\D{1,5}2\\D{1,5}3\\D{1,5}6\\D{1,5}5\\D{1,5}4\\D{1,5}7\\D{1,5}8"
   },
   {
     "id": 34,
@@ -501,7 +533,8 @@
         "time": "7:45",
         "quote": "algorithm will terminate"
       }
-    ]
+    ],
+    "expect": "backtrack"
   },
   {
     "id": 35,
@@ -515,7 +548,8 @@
         "quote": "tell us the sequence in which nodes"
       }
     ],
-    "searchAs": "How would an exam question ask for the order in which DFS visits the nodes?"
+    "searchAs": "How would an exam question ask for the order in which DFS visits the nodes?",
+    "expect": "sequence|options"
   },
   {
     "id": 36,
@@ -527,7 +561,8 @@
         "time": "0:21",
         "quote": "it indicates that from that very row"
       }
-    ]
+    ],
+    "expect": "path"
   },
   {
     "id": 37,
@@ -539,7 +574,8 @@
         "time": "2:00",
         "quote": "then the path matrix will be containing 0"
       }
-    ]
+    ],
+    "expect": "\\b0\\b"
   },
   {
     "id": 38,
@@ -551,7 +587,8 @@
         "time": "5:11",
         "quote": "parallel path or not"
       }
-    ]
+    ],
+    "expect": "\\bno\\b"
   },
   {
     "id": 39,
@@ -573,7 +610,8 @@
         "time": "4:25",
         "quote": "so 0 or 1 and 1"
       }
-    ]
+    ],
+    "expect": "intermediate|through"
   },
   {
     "id": 40,
@@ -587,6 +625,7 @@
         "quote": "it's possible to move from 3 to 4"
       }
     ],
-    "searchAs": "What does a `1` in the final matrix mean if there is no direct edge between the nodes, such as from node 3 to node 4?"
+    "searchAs": "What does a `1` in the final matrix mean if there is no direct edge between the nodes, such as from node 3 to node 4?",
+    "expect": "indirect|through"
   }
 ]

@@ -3,7 +3,7 @@
  */
 
 import { Router } from 'express';
-import { processMessage, addExchange, getConversation, clearConversation, getConversationStats } from '../services/ragEngine.js';
+import { processMessage, citedSources, addExchange, getConversation, clearConversation, getConversationStats } from '../services/ragEngine.js';
 
 const router = Router();
 
@@ -29,10 +29,7 @@ router.post('/message', async (req, res) => {
   const elapsed = () => Math.round(performance.now() - startedAt);
 
   try {
-    const { stream, sources, timings } = await processMessage(sessionId, message, apiKey);
-
-    // Send retrieved sources first
-    res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
+    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey);
 
     // Stream the LLM response
     let fullResponse = '';
@@ -69,6 +66,9 @@ router.post('/message', async (req, res) => {
       }
     }
 
+    // Known only now: the sources the answer cited
+    const sources = citedSources(fullResponse, passages);
+    res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
     addExchange(sessionId, message, fullResponse, sources);
 
     timings.total = elapsed();

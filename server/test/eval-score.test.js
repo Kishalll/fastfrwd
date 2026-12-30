@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreSearch, summarise } from '../eval/score.js';
+import { scoreAnswer, scoreSearch, summarise } from '../eval/score.js';
 
 const passage = (sourceId, text) => ({ text, metadata: { sourceId } });
 const moment = (quote) => ({ video: 'v', quote });
@@ -22,4 +22,10 @@ test('a miss has no rank', () => {
 test('summary averages over the questions', () => {
   const rows = [{ rank: 1, wrongVideos: 0 }, { rank: 2, wrongVideos: 1 }, { rank: 4, wrongVideos: 2 }, { rank: null, wrongVideos: 1 }];
   assert.deepEqual(summarise(rows), { top1: 0.25, top3: 0.5, sent: 0.75, mrr: 0.438, wrongVideos: 1 });
+});
+
+test('an answer is checked for its key fact and its badges', () => {
+  const question = { moments: [{ title: 'Right' }], expect: 'becomes \\W*14', avoid: 'becomes \\W*19' };
+  assert.deepEqual(scoreAnswer(question, { answer: 'It becomes **14**', badges: ['Right', 'Other'] }), { fact: true, rightBadge: true, wrongBadges: 1 });
+  assert.deepEqual(scoreAnswer(question, { answer: 'It becomes 19, no, becomes 14', badges: [] }), { fact: false, rightBadge: false, wrongBadges: 0 });
 });
