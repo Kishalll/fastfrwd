@@ -197,14 +197,13 @@ async function processFileItem(item, apiKey, run) {
   const embeddings = await generateEmbeddings(texts, apiKey);
   if (run !== uploadState.run) return null;
 
-  vectorStore.addChunks(chunks, embeddings);
   vectorStore.addSource(sourceId, {
     type: 'file',
     name: parsed.filename,
     fileType: parsed.type,
     chunkCount: chunks.length,
     charCount: parsed.charCount,
-  });
+  }, chunks, embeddings);
 
   setItemStatus(item, 'done', `✅ ${chunks.length} chunks indexed`, {
     chunkCount: chunks.length,

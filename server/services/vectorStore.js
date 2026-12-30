@@ -1,42 +1,77 @@
 /**
  * In-Memory Vector Store with cosine similarity search
- * Persists to JSON files for session recovery
+ * Each source is saved as its own JSON file, so a restart keeps everything
  */
 
 import fs from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { EMBEDDING_MODEL } from './nvidia.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const DATA_DIR = join(__dirname, '..', 'data');
+const DATA_DIR = process.env.FASTFRWD_DATA_DIR || join(__dirname, '..', 'data');
 
-class VectorStore {
-  constructor() {
+export class VectorStore {
+  constructor(dir) {
+    this.dir = dir;
     /** @type {Map<string, { text: string, embedding: number[], metadata: object }>} */
     this.store = new Map();
     this.sources = new Map(); // sourceId -> source info
+    this.load();
   }
 
   /**
-   * Add chunks with their embeddings to the store
+   * Read every saved source back into memory
    */
-  addChunks(chunks, embeddings) {
-    for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      this.store.set(chunk.id, {
-        text: chunk.text,
-        embedding: embeddings[i],
-        metadata: chunk.metadata,
-      });
+  load() {
+    if (!fs.existsSync(this.dir)) return;
+
+    for (const name of fs.readdirSync(this.dir).filter(f => f.endsWith('.json'))) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(join(this.dir, name), 'utf-8'));
+        // Embeddings from different models cannot be compared
+        if (saved.model !== EMBEDDING_MODEL) throw new Error(`made with ${saved.model}`);
+        this.register(saved);
+      } catch (err) {
+        console.warn(`Skipped saved source ${name}: ${err.message}`);
+      }
     }
   }
 
+  register({ id, info, chunks }) {
+    for (const chunk of chunks) {
+      this.store.set(chunk.id, {
+        text: chunk.text,
+        embedding: chunk.embedding,
+        metadata: chunk.metadata,
+      });
+    }
+    this.sources.set(id, info);
+  }
+
+  filePath(sourceId) {
+    return join(this.dir, `${sourceId}.json`);
+  }
+
   /**
-   * Register a source (video or file)
+   * Save a source (video or file) with its chunks and embeddings
    */
-  addSource(sourceId, sourceInfo) {
-    this.sources.set(sourceId, sourceInfo);
+  addSource(sourceId, sourceInfo, chunks, embeddings) {
+    const source = {
+      model: EMBEDDING_MODEL,
+      id: sourceId,
+      info: sourceInfo,
+      chunks: chunks.map((chunk, i) => ({ ...chunk, embedding: embeddings[i] })),
+    };
+
+    // Rename last, so a crash cannot leave a half-written .json file
+    fs.mkdirSync(this.dir, { recursive: true });
+    const tempPath = `${this.filePath(sourceId)}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(source));
+    fs.renameSync(tempPath, this.filePath(sourceId));
+
+    this.register(source);
   }
 
   /**
@@ -84,6 +119,7 @@ class VectorStore {
    * Remove all chunks for a specific source
    */
   removeSource(sourceId) {
+    fs.rmSync(this.filePath(sourceId), { force: true });
     for (const [id] of this.store) {
       if (id.startsWith(sourceId)) {
         this.store.delete(id);
@@ -96,27 +132,9 @@ class VectorStore {
    * Clear all data
    */
   clear() {
+    fs.rmSync(this.dir, { recursive: true, force: true });
     this.store.clear();
     this.sources.clear();
-  }
-
-  /**
-   * Persist store to a JSON file
-   */
-  save(filename = 'vectorstore.json') {
-    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-
-    const data = {
-      chunks: Array.from(this.store.entries()).map(([id, entry]) => ({
-        id,
-        text: entry.text,
-        // Don't persist embeddings to save disk space — they can be regenerated
-        metadata: entry.metadata,
-      })),
-      sources: Array.from(this.sources.entries()),
-    };
-
-    fs.writeFileSync(join(DATA_DIR, filename), JSON.stringify(data, null, 2));
   }
 }
 
@@ -141,5 +159,5 @@ function cosineSimilarity(a, b) {
 }
 
 // Singleton instance
-const vectorStore = new VectorStore();
+const vectorStore = new VectorStore(join(DATA_DIR, 'sources'));
 export default vectorStore;

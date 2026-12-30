@@ -4,7 +4,7 @@
  */
 
 const BASE_URL = 'https://integrate.api.nvidia.com/v1';
-const EMBEDDING_MODEL = 'nvidia/nv-embedqa-e5-v5';
+export const EMBEDDING_MODEL = 'nvidia/nv-embedqa-e5-v5';
 const CHAT_MODEL = 'meta/llama-3.3-70b-instruct';
 const RETRY_DELAYS_MS = [2000, 10000, 30000];
 

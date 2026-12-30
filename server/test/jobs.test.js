@@ -1,5 +1,7 @@
+import './temp-data.js';
 import test, { before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import express from 'express';
 
@@ -156,4 +158,12 @@ test('clearing during an upload leaves nothing behind', async () => {
   await clear();
   await first;
   assert.deepEqual(await indexed(), []);
+});
+
+test('indexed videos are saved to disk, and clearing deletes them', async () => {
+  const folder = `${process.env.FASTFRWD_DATA_DIR}/sources`;
+  await (await post('/playlist/load')).text();
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['video_a.json', 'video_b.json', 'video_c.json']);
+  await clear();
+  assert.deepEqual(fs.existsSync(folder) ? fs.readdirSync(folder) : [], []);
 });

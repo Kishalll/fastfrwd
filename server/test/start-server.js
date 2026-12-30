@@ -1,3 +1,4 @@
+import './temp-data.js';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';

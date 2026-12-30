@@ -130,6 +130,7 @@ async function init() {
   setupEventListeners();
   initSourcePanelAccessibility();
   switchTab('playlist');
+  await restoreChat();
 
   // Check if server has a working API key configured in .env
   try {
@@ -159,6 +160,18 @@ async function init() {
 
   showApp();
   showApiKeyPrompt('Could not verify the server API key. Start the backend, then try again.', true);
+}
+
+async function restoreChat() {
+  try {
+    const response = await fetch(`/api/chat/history?sessionId=${encodeURIComponent(state.sessionId)}`);
+    const { messages } = await response.json();
+    for (const { role, content, sources } of messages) {
+      const msgEl = appendMessage(role, content);
+      if (sources?.length > 0) addSourceBadges(msgEl, sources);
+    }
+    els.welcomeScreen.classList.toggle('hidden', messages.length > 0);
+  } catch (e) { /* server not ready yet */ }
 }
 
 async function refreshKnowledgeAndSnapshots(showResumePrompt) {
@@ -1732,6 +1745,7 @@ function showSources(sources, triggerEl) {
 
 async function clearChat() {
   closeSourcePanel();
+  const oldSessionId = state.sessionId;
   state.sessionId = crypto.randomUUID();
   localStorage.setItem('session_id', state.sessionId);
   els.messages.innerHTML = '';
@@ -1741,7 +1755,7 @@ async function clearChat() {
     await fetch('/api/chat/clear', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: state.sessionId }),
+      body: JSON.stringify({ sessionId: oldSessionId }),
     });
   } catch (e) { /* ignore */ }
 }
@@ -2097,7 +2111,11 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
 
     if (row && sourceType === 'video') {
       const videoId = row.id.replace('video-', '');
-      if (videoId) {
+      // Retry only works while the server still has this video's playlist loaded
+      const canRetry = state.playlistSnapshot?.pending?.items.some((item) => item.videoId === videoId);
+      if (!canRetry) {
+        row.remove();
+      } else {
         updateVideoItem(videoId, 'held', 'Removed from knowledge base. Click Retry to index again.');
       }
     }

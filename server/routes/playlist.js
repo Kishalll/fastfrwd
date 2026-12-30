@@ -176,7 +176,6 @@ async function processVideoItem(item, apiKey, run) {
   const embeddings = await generateEmbeddings(texts, apiKey);
   if (run !== playlistState.run) return null;
 
-  vectorStore.addChunks(chunks, embeddings);
   vectorStore.addSource(sourceId, {
     type: 'video',
     name: item.title,
@@ -184,7 +183,7 @@ async function processVideoItem(item, apiKey, run) {
     duration: item.duration,
     chunkCount: chunks.length,
     charCount: transcript.charCount,
-  });
+  }, chunks, embeddings);
 
   setItemStatus(item.videoId, 'done', `✅ ${chunks.length} chunks indexed`, { chunkCount: chunks.length });
   return { status: 'done', message: `✅ ${chunks.length} chunks indexed`, chunkCount: chunks.length };

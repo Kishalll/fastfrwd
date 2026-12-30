@@ -3,7 +3,7 @@
  */
 
 import { Router } from 'express';
-import { processMessage, addExchange, clearConversation, getConversationStats } from '../services/ragEngine.js';
+import { processMessage, addExchange, getConversation, clearConversation, getConversationStats } from '../services/ragEngine.js';
 
 const router = Router();
 
@@ -65,7 +65,7 @@ router.post('/message', async (req, res) => {
       }
     }
 
-    addExchange(sessionId, message, fullResponse);
+    addExchange(sessionId, message, fullResponse, sources);
 
     // Send completion event
     res.write(`event: done\ndata: ${JSON.stringify({ fullLength: fullResponse.length })}\n\n`);
@@ -75,6 +75,16 @@ router.post('/message', async (req, res) => {
   }
 
   res.end();
+});
+
+/**
+ * GET /api/chat/history?sessionId=...
+ * Messages so far, so the page can show them again after a refresh
+ */
+router.get('/history', (req, res) => {
+  const { sessionId } = req.query;
+  if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
+  res.json({ messages: getConversation(sessionId).messages });
 });
 
 /**

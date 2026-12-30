@@ -1,3 +1,4 @@
+import './temp-data.js';
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -92,4 +93,16 @@ test('a question is forgotten when the reply breaks halfway', async () => {
   nvidia = () => streamOf(sse('ok'));
   await ask('broken', 'new question');
   assert.deepEqual(chatHistory(), ['user: new question']);
+});
+
+test('the chat can be loaded again after a refresh', async () => {
+  nvidia = () => streamOf(sse('a reply'));
+  await ask('refresh', 'a question');
+  const { messages } = await (await realFetch(`${base}/history?sessionId=refresh`)).json();
+  assert.deepEqual(messages.map(({ role, content, sources }) => ({ role, content, sources })), [
+    { role: 'user', content: 'a question', sources: undefined },
+    { role: 'assistant', content: 'a reply', sources: [] },
+  ]);
+  const other = await (await realFetch(`${base}/history?sessionId=someone-else`)).json();
+  assert.deepEqual(other.messages, []);
 });

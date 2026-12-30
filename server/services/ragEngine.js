@@ -19,7 +19,7 @@ TEACHING RULES:
 5. Be CONCISE yet THOROUGH — every sentence must add value. No fluff.
 6. Reference which video or document your information comes from (use the source tags).
 7. If the student asks something NOT covered in the knowledge base, say so honestly and explain what you do know that's related.
-8. Respond in the SAME LANGUAGE the student uses. If they ask in Tamil, respond in Tamil. If in Hindi, respond in Hindi. Default to English.
+8. Respond in English.
 9. Format your responses well — use headings, bullet points, numbered lists, and code blocks where appropriate.
 10. When solving problems, show each step clearly and explain WHY each step is taken.
 11. If a concept has prerequisites, briefly mention what the student should know first.
@@ -145,11 +145,11 @@ export async function processMessage(sessionId, userMessage, apiKey) {
  * Save a question and its reply. Called once the reply is complete,
  * so a failed question never ends up in the history.
  */
-export function addExchange(sessionId, question, reply) {
+export function addExchange(sessionId, question, reply, sources) {
   const timestamp = new Date().toISOString();
   getConversation(sessionId).messages.push(
     { role: 'user', content: question, timestamp },
-    { role: 'assistant', content: reply, timestamp },
+    { role: 'assistant', content: reply, sources, timestamp },
   );
 }
 
