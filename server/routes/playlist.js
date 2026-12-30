@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import { getPlaylistVideos, getVideoTranscript } from '../services/youtube.js';
 import { chunkText } from '../services/chunker.js';
-import { generateEmbeddings } from '../services/nvidia.js';
+import { generateEmbeddings, isKeyRejected } from '../services/nvidia.js';
 import vectorStore from '../services/vectorStore.js';
 import { syncUploadItemOnSourceRemoval, clearUploadState } from './upload.js';
 import { clearAllConversations } from '../services/ragEngine.js';
@@ -14,7 +14,7 @@ const router = Router();
 
 const playlistState = {
   running: false,
-  cancelRequested: false,
+  run: 0, // goes up on every start or stop, so an older job can tell it is outdated
   url: null,
   title: null,
   items: [],
@@ -25,6 +25,17 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function startRun() {
+  playlistState.running = true;
+  playlistState.updatedAt = nowIso();
+  return ++playlistState.run;
+}
+
+function stopRun() {
+  playlistState.running = false;
+  playlistState.run++;
+}
+
 function setPlaylistMeta(url, title) {
   playlistState.url = url;
   playlistState.title = title;
@@ -32,8 +43,7 @@ function setPlaylistMeta(url, title) {
 }
 
 function resetPlaylistState() {
-  playlistState.running = false;
-  playlistState.cancelRequested = false;
+  stopRun();
   playlistState.url = null;
   playlistState.title = null;
   playlistState.items = [];
@@ -74,18 +84,6 @@ function markInterruptedAsHeld() {
     }
   }
   playlistState.updatedAt = nowIso();
-}
-
-function shouldPause(disconnected) {
-  return disconnected || playlistState.cancelRequested;
-}
-
-async function waitForProcessingToStop(timeoutMs = 8000) {
-  const start = Date.now();
-  while (playlistState.running && (Date.now() - start) < timeoutMs) {
-    await new Promise(r => setTimeout(r, 200));
-  }
-  return !playlistState.running;
 }
 
 function setItemStatus(videoId, status, message, extra = {}) {
@@ -142,7 +140,8 @@ function getPendingSnapshot() {
   };
 }
 
-async function processVideoItem(item, apiKey) {
+// Returns null when the job was paused or cleared along the way
+async function processVideoItem(item, apiKey, run) {
   const sourceId = getSourceId(item.videoId);
 
   if (vectorStore.hasSource(sourceId)) {
@@ -152,6 +151,7 @@ async function processVideoItem(item, apiKey) {
 
   setItemStatus(item.videoId, 'processing', 'Fetching transcript...');
   const transcript = await getVideoTranscript(item.videoId);
+  if (run !== playlistState.run) return null;
 
   if (!transcript.success) {
     setItemStatus(item.videoId, 'failed', transcript.error || 'Transcript extraction failed');
@@ -174,6 +174,7 @@ async function processVideoItem(item, apiKey) {
   setItemStatus(item.videoId, 'embedding', `Embedding ${chunks.length} chunks...`);
   const texts = chunks.map(c => c.text);
   const embeddings = await generateEmbeddings(texts, apiKey);
+  if (run !== playlistState.run) return null;
 
   vectorStore.addChunks(chunks, embeddings);
   vectorStore.addSource(sourceId, {
@@ -189,13 +190,14 @@ async function processVideoItem(item, apiKey) {
   return { status: 'done', message: `✅ ${chunks.length} chunks indexed`, chunkCount: chunks.length };
 }
 
-async function streamPlaylistItems({ req, res, apiKey, itemStatusesToProcess }) {
+async function streamPlaylistItems({ req, res, apiKey, run, itemStatusesToProcess }) {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders();
 
-  let disconnected = false;
+  let disconnected = res.destroyed;
+  const isOutdated = () => run !== playlistState.run;
   res.on('close', () => {
     disconnected = true;
   });
@@ -222,27 +224,32 @@ async function streamPlaylistItems({ req, res, apiKey, itemStatusesToProcess }) 
   });
 
   try {
-    playlistState.running = true;
-    playlistState.cancelRequested = false;
-    playlistState.updatedAt = nowIso();
     let runTotalChunks = 0;
 
     for (const item of playlistState.items) {
       if (!itemStatusesToProcess.includes(item.status)) continue;
 
-      if (shouldPause(disconnected)) {
+      if (disconnected) {
         markInterruptedAsHeld();
         return;
       }
 
-      const result = await processVideoItem(item, apiKey);
+      let result;
+      try {
+        result = await processVideoItem(item, apiKey, run);
+      } catch (err) {
+        if (isOutdated()) return;
+        if (isKeyRejected(err)) {
+          markInterruptedAsHeld();
+          throw err;
+        }
+        setItemStatus(item.videoId, 'failed', err.message);
+        result = { status: 'failed', message: err.message, chunkCount: 0 };
+      }
+      if (isOutdated()) return;
+
       if (result.status === 'done') {
         runTotalChunks += result.chunkCount || 0;
-      }
-
-      if (shouldPause(disconnected)) {
-        markInterruptedAsHeld();
-        return;
       }
 
       const progressCounts = stateCounts();
@@ -260,10 +267,8 @@ async function streamPlaylistItems({ req, res, apiKey, itemStatusesToProcess }) 
       });
 
       await new Promise(r => setTimeout(r, 300));
+      if (isOutdated()) return;
     }
-
-    playlistState.running = false;
-    playlistState.updatedAt = nowIso();
 
     const endCounts = stateCounts();
     send('complete', {
@@ -282,12 +287,12 @@ async function streamPlaylistItems({ req, res, apiKey, itemStatusesToProcess }) 
   } catch (err) {
     send('error', { message: err.message || 'Playlist processing failed' });
   } finally {
-    playlistState.running = false;
-    playlistState.cancelRequested = false;
-    playlistState.updatedAt = nowIso();
+    if (!isOutdated()) {
+      playlistState.running = false;
+      playlistState.updatedAt = nowIso();
+    }
+    res.end();
   }
-
-  if (!res.writableEnded) res.end();
 }
 
 /**
@@ -300,15 +305,18 @@ router.post('/load', async (req, res) => {
   if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
   if (playlistState.running) return res.status(409).json({ error: 'Another playlist is currently being processed' });
 
+  const run = startRun();
   try {
     const playlist = await getPlaylistVideos(url);
+    if (run !== playlistState.run) return res.status(409).json({ error: 'Playlist loading was cancelled' });
     setPlaylistMeta(url, playlist.title || 'Unknown Playlist');
     playlistState.items = playlist.videos.map(makeItem);
   } catch (err) {
+    if (run === playlistState.run) stopRun();
     return res.status(400).json({ error: `Failed to fetch playlist data: ${err.message}` });
   }
 
-  await streamPlaylistItems({ req, res, apiKey, itemStatusesToProcess: ['pending'] });
+  await streamPlaylistItems({ req, res, apiKey, run, itemStatusesToProcess: ['pending'] });
 });
 
 /**
@@ -318,21 +326,13 @@ router.post('/resume', async (req, res) => {
   const { apiKey } = req.body;
   if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
 
-  if (playlistState.running) {
-    playlistState.cancelRequested = true;
-    markInterruptedAsHeld();
-    const stopped = await waitForProcessingToStop(10000);
-    if (!stopped) {
-      return res.status(409).json({ error: 'Playlist is already processing. Try again in a few seconds.' });
-    }
-  }
-
-  const hasPending = playlistState.items.some(item => item.status === 'held' || item.status === 'pending');
+  markInterruptedAsHeld();
+  const hasPending = playlistState.items.some(item => item.status === 'held');
   if (!playlistState.url || !hasPending) {
     return res.status(404).json({ error: 'No interrupted playlist found to resume' });
   }
 
-  await streamPlaylistItems({ req, res, apiKey, itemStatusesToProcess: ['held', 'pending'] });
+  await streamPlaylistItems({ req, res, apiKey, run: startRun(), itemStatusesToProcess: ['held'] });
 });
 
 /**
@@ -340,7 +340,7 @@ router.post('/resume', async (req, res) => {
  * Move interrupted pending items to held state
  */
 router.post('/defer', (req, res) => {
-  playlistState.cancelRequested = true;
+  stopRun();
   markInterruptedAsHeld();
   res.json(getPendingSnapshot());
 });
@@ -358,8 +358,10 @@ router.post('/retry/:videoId', async (req, res) => {
   const item = playlistState.items.find(v => v.videoId === videoId);
   if (!item) return res.status(404).json({ error: 'Video not found in playlist state' });
 
+  const { run } = playlistState;
   try {
-    const result = await processVideoItem(item, apiKey);
+    const result = await processVideoItem(item, apiKey, run);
+    if (!result) return res.status(409).json({ error: 'Retry was cancelled' });
     playlistState.updatedAt = nowIso();
     return res.json({
       item,
@@ -369,6 +371,7 @@ router.post('/retry/:videoId', async (req, res) => {
       totalSources: vectorStore.getSources().length,
     });
   } catch (err) {
+    if (run !== playlistState.run) return res.status(409).json({ error: 'Retry was cancelled' });
     setItemStatus(videoId, 'failed', err.message || 'Retry failed');
     playlistState.updatedAt = nowIso();
     return res.status(500).json({ error: err.message || 'Retry failed', item });

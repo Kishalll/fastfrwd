@@ -1,34 +1,14 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { createServer } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import os from 'node:os';
+import { startServer } from './start-server.js';
 
-const PORT = await new Promise((resolve) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
-  });
-});
 let server;
-
-before(async () => {
-  // cwd is the temp folder so the real .env is never loaded
-  server = spawn(process.execPath, [fileURLToPath(new URL('../index.js', import.meta.url))], {
-    cwd: os.tmpdir(),
-    env: { ...process.env, PORT },
-  });
-  await new Promise((resolve, reject) => {
-    server.stdout.on('data', (out) => { if (String(out).includes('running')) resolve(); });
-    server.on('exit', () => reject(new Error('server did not start')));
-  });
-});
-
-after(() => server.kill());
+before(async () => { server = await startServer(); });
+after(() => server.stop());
 
 const health = (origin, host = '127.0.0.1') =>
-  fetch(`http://${host}:${PORT}/api/health`, { headers: origin ? { Origin: origin } : {} });
+  fetch(`http://${host}:${server.port}/api/health`, { headers: origin ? { Origin: origin } : {} });
 
 test('the app page and local tools get through', async () => {
   for (const origin of [undefined, 'http://localhost:5173', 'http://127.0.0.1:5174']) {

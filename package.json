@@ -25,5 +25,8 @@
   "devDependencies": {
     "concurrently": "^9.1.2",
     "vite": "^6.3.3"
+  },
+  "allowScripts": {
+    "youtube-dl-exec": true
   }
 }

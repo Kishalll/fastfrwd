@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import fs from 'fs';
-import { embedQuery } from './services/nvidia.js';
+import { embedQuery, isKeyRejected } from './services/nvidia.js';
 
 import playlistRoutes from './routes/playlist.js';
 import uploadRoutes from './routes/upload.js';
@@ -106,6 +106,14 @@ async function getServerKeyStatus(forceCheck = false) {
       reason: null,
     };
   } catch (err) {
+    if (!isKeyRejected(err)) {
+      return {
+        hasKey: true,
+        isValid: true,
+        keyPreview: `nvapi-***${key.slice(-4)}`,
+        reason: 'Could not check the key with NVIDIA right now',
+      };
+    }
     keyHealthCache = {
       key,
       checkedAt: now,
@@ -138,6 +146,12 @@ app.post('/api/config/api-key', async (req, res) => {
   try {
     await embedQuery('connection test', key);
   } catch (err) {
+    if (!isKeyRejected(err)) {
+      return res.status(502).json({
+        error: 'Could not check this key with NVIDIA right now, so it was not saved. Try again in a minute.',
+        details: err.message,
+      });
+    }
     return res.status(400).json({
       error: 'API key is invalid or expired. Please enter a working key.',
       details: err.message,

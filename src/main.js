@@ -643,7 +643,7 @@ async function refreshSettingsKeyStatus() {
     const config = raw ? JSON.parse(raw) : {};
 
     if (config.hasKey && config.isValid) {
-      els.settingsKeyStatus.textContent = `Connected (${config.keyPreview || 'nvapi-***'})`;
+      els.settingsKeyStatus.textContent = config.reason || `Connected (${config.keyPreview || 'nvapi-***'})`;
       if (els.settingsDeleteKey) els.settingsDeleteKey.disabled = false;
       return;
     }
@@ -820,17 +820,9 @@ function setApiHint(message, isError = false) {
   els.apiHint.style.color = isError ? 'var(--error)' : 'var(--text-muted)';
 }
 
+// Rate limits and other errors must not ask for a new key
 function isApiKeyIssue(message) {
-  const text = String(message || '').toLowerCase();
-  return (
-    text.includes('api key') ||
-    text.includes('unauthorized') ||
-    text.includes('invalid') ||
-    text.includes('expired') ||
-    text.includes('401') ||
-    text.includes('403') ||
-    text.includes('bearer')
-  );
+  return /API error \((401|403)\)|API key is required/i.test(String(message || ''));
 }
 
 function handleApiKeyFailure(message) {

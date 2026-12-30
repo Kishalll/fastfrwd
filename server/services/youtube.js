@@ -97,11 +97,13 @@ export async function getPlaylistVideos(playlistUrl) {
  * Downloads subtitles only (no video), parses the VTT/SRT output
  */
 export async function getVideoTranscript(videoId) {
-  const outputBase = join(TEMP_DIR, `sub_${videoId}`);
+  // Unique per call: a cancelled job may still be downloading this same video
+  const prefix = `sub_${videoId}_${Date.now()}`;
+  const outputBase = join(TEMP_DIR, prefix);
 
   // Helper: find and parse any subtitle files that were downloaded
   function tryReadSubFiles() {
-    const files = fs.readdirSync(TEMP_DIR).filter(f => f.startsWith(`sub_${videoId}`) && (f.endsWith('.vtt') || f.endsWith('.srt')));
+    const files = fs.readdirSync(TEMP_DIR).filter(f => f.startsWith(prefix) && (f.endsWith('.vtt') || f.endsWith('.srt')));
     if (files.length === 0) return null;
 
     const subFile = join(TEMP_DIR, files[0]);

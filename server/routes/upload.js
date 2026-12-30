@@ -4,6 +4,7 @@
 
 import { Router } from 'express';
 import multer from 'multer';
+import { createHash } from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -46,12 +47,25 @@ const router = Router();
 
 const uploadState = {
   running: false,
+  run: 0, // goes up on every start or stop, so an older job can tell it is outdated
   items: [],
   updatedAt: null,
 };
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function startRun() {
+  uploadState.running = true;
+  uploadState.updatedAt = nowIso();
+  return ++uploadState.run;
+}
+
+function stopRun() {
+  uploadState.running = false;
+  uploadState.run++;
+  uploadState.updatedAt = nowIso();
 }
 
 function makeId() {
@@ -96,9 +110,8 @@ export function clearUploadState() {
   for (const item of uploadState.items) {
     cleanupStoredFile(item);
   }
-  uploadState.running = false;
   uploadState.items = [];
-  uploadState.updatedAt = nowIso();
+  stopRun();
 }
 
 function setItemStatus(item, status, message, extra = {}) {
@@ -154,7 +167,8 @@ function getPendingSnapshot() {
   };
 }
 
-async function processFileItem(item, apiKey) {
+// Returns null when the job was paused or cleared along the way
+async function processFileItem(item, apiKey, run) {
   if (!item.storedPath || !fs.existsSync(item.storedPath)) {
     setItemStatus(item, 'failed', 'Original uploaded file is missing. Re-upload this file to continue.');
     return { status: 'failed', message: item.message };
@@ -164,6 +178,7 @@ async function processFileItem(item, apiKey) {
 
   setItemStatus(item, 'processing', 'Parsing file...');
   const parsed = await parseFile(item.storedPath, item.filename);
+  if (run !== uploadState.run) return null;
 
   const chunks = chunkText(parsed.content, {
     sourceId,
@@ -180,6 +195,7 @@ async function processFileItem(item, apiKey) {
   setItemStatus(item, 'embedding', `Embedding ${chunks.length} chunks...`);
   const texts = chunks.map(c => c.text);
   const embeddings = await generateEmbeddings(texts, apiKey);
+  if (run !== uploadState.run) return null;
 
   vectorStore.addChunks(chunks, embeddings);
   vectorStore.addSource(sourceId, {
@@ -200,10 +216,8 @@ async function processFileItem(item, apiKey) {
 }
 
 async function processSpecificItems(items, apiKey, disconnectedRef = { value: false }) {
-  uploadState.running = true;
-  uploadState.updatedAt = nowIso();
-
-  const results = [];
+  const run = startRun();
+  const isOutdated = () => run !== uploadState.run;
 
   for (const item of items) {
     if (disconnectedRef.value) {
@@ -212,12 +226,11 @@ async function processSpecificItems(items, apiKey, disconnectedRef = { value: fa
     }
 
     try {
-      const outcome = await processFileItem(item, apiKey);
-      results.push({ ...toPublicItem(item), outcome: outcome.status });
+      await processFileItem(item, apiKey, run);
     } catch (err) {
-      setItemStatus(item, 'failed', err.message || 'File processing failed');
-      results.push({ ...toPublicItem(item), outcome: 'failed' });
+      if (!isOutdated()) setItemStatus(item, 'failed', err.message || 'File processing failed');
     }
+    if (isOutdated()) return;
 
     if (disconnectedRef.value) {
       markPendingAsHeld(items);
@@ -225,12 +238,11 @@ async function processSpecificItems(items, apiKey, disconnectedRef = { value: fa
     }
 
     await new Promise(r => setTimeout(r, 300));
+    if (isOutdated()) return;
   }
 
   uploadState.running = false;
   uploadState.updatedAt = nowIso();
-
-  return results;
 }
 
 /**
@@ -256,22 +268,42 @@ router.post('/files', (req, res, next) => {
   if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files uploaded' });
   if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
 
-  const created = req.files.map(file => ({
-    id: makeId(),
-    filename: file.originalname,
-    storedPath: file.path,
-    sourceId: `file_${file.filename}`,
-    status: 'pending',
-    message: 'Pending',
-    chunkCount: 0,
-    charCount: 0,
-    type: '',
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
-  }));
+  // The ID comes from the content, so the same file always maps to the same source
+  const created = new Map();
+  for (const file of req.files) {
+    const sourceId = `file_${createHash('sha256').update(fs.readFileSync(file.path)).digest('hex')}`;
+    const item = {
+      id: makeId(),
+      filename: file.originalname,
+      storedPath: file.path,
+      sourceId,
+      status: 'pending',
+      message: 'Pending',
+      chunkCount: 0,
+      charCount: 0,
+      type: '',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+
+    const indexed = vectorStore.getSources().find(s => s.id === sourceId);
+    if (indexed) {
+      item.filename = indexed.name;
+      setItemStatus(item, 'done', 'Already indexed', {
+        chunkCount: indexed.chunkCount,
+        charCount: indexed.charCount,
+        type: indexed.fileType,
+      });
+    }
+
+    if (indexed || created.has(sourceId)) cleanupStoredFile(item);
+    if (!created.has(sourceId)) created.set(sourceId, item);
+  }
 
   // Recent uploads first; unfinished old files stay below
-  uploadState.items = [...created, ...uploadState.items];
+  const isReplaced = item => created.has(item.sourceId);
+  uploadState.items.filter(isReplaced).forEach(cleanupStoredFile);
+  uploadState.items = [...created.values(), ...uploadState.items.filter(item => !isReplaced(item))];
   uploadState.updatedAt = nowIso();
 
   const disconnected = { value: false };
@@ -282,13 +314,14 @@ router.post('/files', (req, res, next) => {
     disconnected.value = true;
   });
 
-  await processSpecificItems(created, apiKey, disconnected);
+  const items = [...created.values()];
+  await processSpecificItems(items.filter(item => item.status === 'pending'), apiKey, disconnected);
 
   if (disconnected.value || res.writableEnded) return;
 
   const counts = stateCounts();
   res.json({
-    results: created.map(toPublicItem),
+    results: items.map(toPublicItem),
     totalChunks: vectorStore.size,
     totalSources: vectorStore.getSources().length,
     counts,
@@ -344,14 +377,13 @@ router.post('/retry/:itemId', async (req, res) => {
     return res.status(400).json({ error: 'Only failed or held files can be retried' });
   }
 
-  uploadState.running = true;
+  const run = startRun();
   try {
-    await processFileItem(item, apiKey);
+    await processFileItem(item, apiKey, run);
   } catch (err) {
-    setItemStatus(item, 'failed', err.message || 'Retry failed');
+    if (run === uploadState.run) setItemStatus(item, 'failed', err.message || 'Retry failed');
   } finally {
-    uploadState.running = false;
-    uploadState.updatedAt = nowIso();
+    if (run === uploadState.run) stopRun();
   }
 
   res.json({
@@ -367,9 +399,8 @@ router.post('/retry/:itemId', async (req, res) => {
  * Move interrupted pending items to held state
  */
 router.post('/defer', (req, res) => {
+  stopRun();
   markPendingAsHeld(uploadState.items);
-  uploadState.running = false;
-  uploadState.updatedAt = nowIso();
   res.json(getPendingSnapshot());
 });
 
