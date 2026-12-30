@@ -265,8 +265,9 @@ export function citedSources(answer, passages) {
     const { sourceId, sourceName, sourceType } = passage.metadata;
     // Unknown when only keyword search was available
     const similarity = passage.similarity === undefined ? null : Math.round(passage.similarity * 100);
-    const source = sources.get(sourceId) || { sourceId, source: sourceName, type: sourceType, numbers: [], similarity: null };
+    const source = sources.get(sourceId) || { sourceId, source: sourceName, type: sourceType, numbers: [], proofs: [], similarity: null };
     source.numbers.push(number);
+    source.proofs.push({ number, timestamp: passage.metadata.timestamp, text: passage.text.substring(0, 400) });
     if (!source.text || similarity > source.similarity) {
       source.similarity = similarity;
       source.text = passage.text.substring(0, 200) + '...';

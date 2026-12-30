@@ -18,6 +18,14 @@ test('chats are listed by their first question, last used first', async () => {
   assert.deepEqual(listChats().map(({ id, title }) => [id, title]), [['a', 'What is a pointer?'], ['b', 'What is a loop?']]);
 });
 
+test('the list shows the mode and how the first answer starts', () => {
+  addExchange('styled', 'What is BFS?', '## BFS\n\n**BFS** visits `nodes` level by level [S1].\n- one', [], 'theory');
+  const { mode, preview } = listChats().find(({ id }) => id === 'styled');
+  assert.equal(mode, 'theory');
+  assert.equal(preview, 'BFS BFS visits nodes level by level. one');
+  deleteChat('styled');
+});
+
 test('looking at an unknown chat does not create one', () => {
   assert.deepEqual(getConversation('nobody').messages, []);
   assert.equal(listChats().some(({ id }) => id === 'nobody'), false);

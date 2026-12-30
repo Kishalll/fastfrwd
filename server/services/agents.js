@@ -22,6 +22,7 @@ export const agents = {
     modelArgs: ['models', '--standalone'], // the shared background server does not see our settings
     readModels: (output) => output.split('\n').map(line => line.trim()),
     allowedModel: /^opencode\/\S*free\S*$/, // free models from OpenCode itself, nothing that can cost money
+    testedModel: 'opencode/deepseek-v4.1-flash-free',
     login: 'opencode auth login',
     silenceMs: 90000,
     // Keep out everything personal: the user's settings, plugins, ~/.claude files and this repo's own
@@ -74,6 +75,7 @@ agents.codex = {
   modelArgs: ['debug', 'models'],
   readModels: (output) => JSON.parse(output).models.filter(m => m.visibility === 'list').map(m => m.slug),
   allowedModel: /^gpt-[\w.-]+$/,
+  testedModel: 'gpt-6-luna',
   login: 'codex login',
   silenceMs: 120000,
 };
@@ -101,6 +103,7 @@ agents.claude = {
   modelArgs: ['--version'], // it cannot list its models
   readModels: () => ['haiku', 'sonnet', 'opus'],
   allowedModel: /^(haiku|sonnet|opus)$/, // not fable, which can bill extra credits without asking
+  testedModel: 'haiku',
   login: 'claude auth login',
   silenceMs: 90000,
 };
@@ -113,6 +116,7 @@ agents.antigravity = {
   modelArgs: ['models'],
   readModels: (output) => output.split('\n').map(line => line.split('\t')[0].trim()),
   allowedModel: /^gemini-[\w.-]+$/,
+  testedModel: 'gemini-helium-low',
   login: 'agy acp --login',
   silenceMs: 90000,
   // Its own home folder keeps out the user's settings and rules. The login still works.
@@ -194,7 +198,10 @@ async function findAgents() {
       const check = promisify(execFile)(agent.command, agent.modelArgs, { ...prepare(id), timeout: 20000 });
       track(check.child);
       const { stdout } = await check;
-      return { id, name: agent.name, models: agent.readModels(stdout).filter(model => agent.allowedModel.test(model)) };
+      const models = agent.readModels(stdout).filter(model => agent.allowedModel.test(model));
+      // The page starts with the first one, so the one we tested goes first
+      models.sort((a, b) => (b === agent.testedModel) - (a === agent.testedModel));
+      return { id, name: agent.name, models };
     } catch {
       return null; // not installed
     }

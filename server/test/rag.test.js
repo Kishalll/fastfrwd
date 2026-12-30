@@ -112,6 +112,17 @@ test('only cited passages become sources', () => {
   assert.deepEqual(sources.map((s) => [s.source, s.numbers, s.similarity]), [['a', [1, 3], 90], ['b', [2], 60]]);
 });
 
+test('every citation keeps its own proof: the text and the time in the video', () => {
+  const passages = [
+    { text: 'flow is eight', metadata: { sourceId: 'video_x', sourceName: 'Max flow', sourceType: 'video', timestamp: '2:12' }, similarity: 0.7 },
+    { text: 'my notes', metadata: { sourceId: 'file_y', sourceName: 'notes.pdf', sourceType: 'file' }, similarity: 0.6 },
+    { text: 'eight plus two', metadata: { sourceId: 'video_x', sourceName: 'Max flow', sourceType: 'video', timestamp: '4:36' }, similarity: 0.5 },
+  ];
+  const [video, file] = citedSources('A [S1]. B [S2]. C [S3].', passages);
+  assert.deepEqual(video.proofs, [{ number: 1, timestamp: '2:12', text: 'flow is eight' }, { number: 3, timestamp: '4:36', text: 'eight plus two' }]);
+  assert.deepEqual(file.proofs, [{ number: 2, timestamp: undefined, text: 'my notes' }]);
+});
+
 test('code and unknown numbers are not mistaken for citations', () => {
   assert.deepEqual(citedSources('mark[1] = true, order [1, 2, 3], and [S9]', [passage('a', 0.5)]), []);
 });

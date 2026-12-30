@@ -6,9 +6,10 @@ marked.setOptions({
   gfm: true,
 });
 
-// marked lets raw HTML through, and replies can echo text from captions or files
+// marked lets raw HTML through, and replies can echo text from captions or files.
+// No pictures: loading one would tell its server about the chat.
 function renderMarkdown(text) {
-  return DOMPurify.sanitize(marked.parse(text));
+  return DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ['img', 'picture', 'video', 'audio', 'style'] });
 }
 
 // ===== STATE =====
@@ -20,7 +21,6 @@ const state = {
   playlistPaused: false,
   cancelPlaylistInFlight: false,
   playlistAbortController: null,
-  sidebarOpen: true,
   sources: [],
   playlistSnapshot: null,
   uploadSnapshot: null,
@@ -33,10 +33,7 @@ const state = {
     resolve: null,
     lastFocused: null,
   },
-  sourcePanel: {
-    open: false,
-    lastTrigger: null,
-  },
+  agents: [], // AI tools on this computer
 };
 localStorage.setItem('session_id', state.sessionId);
 let sourceSyncTimer = null;
@@ -46,12 +43,61 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 
 const els = {
-  apiModal: $('#api-modal'),
+  newChat: $('#new-chat'),
+  messages: $('#messages'),
+  sideSources: $('#side-sources'),
+  seeAll: $('#see-all'),
+  chatSlot: $('#chat-slot'),
+  startSlot: $('#start-slot'),
+  starters: $('#starters'),
+  askForm: $('#ask-form'),
+  chatInput: $('#chat-input'),
+  sendBtn: $('#send-btn'),
+  sourceFilterRow: $('#source-filter-row'),
+  sourceFilter: $('#source-filter'),
+  engine: $('#engine'),
+  mode: $('#mode'),
+  modeHint: $('#mode-hint'),
+  keyReady: $('#key-ready'),
+  keyMissing: $('#key-missing'),
+  apiKeyInput: $('#api-key-input'),
+  apiKeySave: $('#api-key-save'),
+  apiHint: $('#api-hint'),
+  sourcesReady: $('#sources-ready'),
+  startPlaylistUrl: $('#start-playlist-url'),
+  startAddPlaylist: $('#start-add-playlist'),
+  startUpload: $('#start-upload'),
+  playlistUrl: $('#playlist-url'),
+  loadPlaylist: $('#load-playlist'),
+  cancelPlaylist: $('#cancel-playlist'),
+  retryPlaylist: $('#retry-playlist'),
+  playlistStatus: $('#playlist-status'),
+  playlistProgress: $('#playlist-progress'),
+  videoList: $('#video-list'),
+  dropZone: $('#drop-zone'),
+  fileInput: $('#file-input'),
+  browseFiles: $('#browse-files'),
+  fileList: $('#file-list'),
+  uploadStatus: $('#upload-status'),
+  chatList: $('#chat-list'),
+  chatsStatus: $('#chats-status'),
+  aiList: $('#ai-list'),
+  settingsStatus: $('#settings-status'),
+  settingsKeyStatus: $('#settings-key-status'),
+  settingsApiKeyInput: $('#settings-api-key-input'),
+  settingsSaveKey: $('#settings-save-key'),
+  settingsDeleteKey: $('#settings-delete-key'),
+  settingsClearSources: $('#settings-clear-sources'),
+  clearText: $('#clear-text'),
+  proof: $('#proof'),
+  proofSource: $('#proof-source'),
+  proofText: $('#proof-text'),
+  proofLink: $('#proof-link'),
+  proofClose: $('#proof-close'),
   resumeModal: $('#resume-modal'),
-  resumeModalSummary: $('#resume-modal-summary'),
+  resumeModalTitle: $('#resume-modal-title'),
   resumeNow: $('#resume-now'),
   resumeLater: $('#resume-later'),
-  settingsModal: $('#settings-modal'),
   confirmModal: $('#confirm-modal'),
   confirmTitle: $('#confirm-title'),
   confirmMessage: $('#confirm-message'),
@@ -59,56 +105,6 @@ const els = {
   confirmCancel: $('#confirm-cancel'),
   confirmAccept: $('#confirm-accept'),
   confirmAlt: $('#confirm-alt'),
-  sourceFilterRow: $('#source-filter-row'),
-  sourceFilter: $('#source-filter'),
-  engineRow: $('#engine-row'),
-  engine: $('#engine'),
-  mode: $('#mode'),
-  settingsClose: $('#settings-close'),
-  settingsBackHome: $('#settings-back-home'),
-  settingsApiKeyInput: $('#settings-api-key-input'),
-  settingsSaveKey: $('#settings-save-key'),
-  settingsDeleteKey: $('#settings-delete-key'),
-  settingsKeyStatus: $('#settings-key-status'),
-  settingsStatus: $('#settings-status'),
-  settingsClearSources: $('#settings-clear-sources'),
-  apiKeyInput: $('#api-key-input'),
-  apiKeySave: $('#api-key-save'),
-  apiModalClose: $('#api-modal-close'),
-  apiHint: $('#api-modal .modal-hint'),
-  mainLayout: $('#main-layout'),
-  sidebar: $('#sidebar'),
-  sidebarToggle: $('#sidebar-toggle'),
-  sidebarOpen: $('#sidebar-open'),
-  playlistUrl: $('#playlist-url'),
-  loadPlaylist: $('#load-playlist'),
-  cancelPlaylist: $('#cancel-playlist'),
-  retryPlaylist: $('#retry-playlist'),
-  loadPlaylistText: $('#load-playlist-text'),
-  playlistSpinner: $('#playlist-spinner'),
-  playlistStatus: $('#playlist-status'),
-  videoList: $('#video-list'),
-  dropZone: $('#drop-zone'),
-  fileInput: $('#file-input'),
-  browseFiles: $('#browse-files'),
-  fileList: $('#file-list'),
-  uploadStatus: $('#upload-status'),
-  messagesContainer: $('#messages-container'),
-  messages: $('#messages'),
-  welcomeScreen: $('#welcome-screen'),
-  chatInput: $('#chat-input'),
-  sendBtn: $('#send-btn'),
-  newChat: $('#new-chat'),
-  chatList: $('#chat-list'),
-  chatsEmpty: $('#chats-empty'),
-  chatsStatus: $('#chats-status'),
-  changeKey: $('#change-key'),
-  chatSubtitle: $('#chat-subtitle'),
-  statSources: $('#stat-sources'),
-  statChunks: $('#stat-chunks'),
-  sourcePanel: $('#source-panel'),
-  sourceList: $('#source-list'),
-  closeSources: $('#close-sources'),
 };
 
 const FOCUSABLE_SELECTOR = [
@@ -120,71 +116,118 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-const CHAT_INPUT_PLACEHOLDER = 'Ask a question about your loaded sources...';
-const TRASH_ICON = `
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path d="M4 7h16" />
-    <path d="M10 11v6" />
-    <path d="M14 11v6" />
-    <path d="M6 7l1 14h10l1-14" />
-    <path d="M9 7V4h6v3" />
-  </svg>
-`;
+const VIEWS = { chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
+const SIDE_SOURCES = 8;
+const LONG_QUESTION = 160; // longer ones are not written by hand
+// The tag the AI puts after what it used, like [S2] or [S1, S3]
+const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
+
+const AI_NOTES = {
+  opencode: 'Free models only',
+  codex: 'Uses your ChatGPT plan',
+  claude: 'Uses your Claude plan',
+  antigravity: 'Uses your Google account',
+};
+const MODE_NOTES = {
+  '': 'Normal explains step by step.',
+  code: 'Code shows a working example first, then explains it.',
+  maths: 'Maths solves it in steps, then checks the result.',
+  theory: 'Theory explains the idea in words.',
+};
 
 // ===== INIT =====
 async function init() {
   setupEventListeners();
-  initSourcePanelAccessibility();
-  switchTab('playlist');
   await Promise.all([showChat(state.sessionId), loadChats()]).catch(() => {}); // server not ready yet
   await loadEngines();
 
-  // Check if server has a working API key configured in .env
+  let problem = 'Could not reach the FastFrwd server. Start it, then reload this page.';
   try {
-    const res = await fetch('/api/config');
-    const raw = await res.text();
-    const config = raw ? JSON.parse(raw) : {};
-
-    if (config.hasKey && config.isValid) {
-      state.apiKey = '__env__'; // marker: key is on the server
-      state.envKeyPreview = config.keyPreview;
-      showApp();
-      await refreshKnowledgeAndSnapshots(true);
-      return;
-    }
-
-    showApp();
-    await refreshKnowledgeAndSnapshots(false);
-
-    if (config.hasKey && !config.isValid) {
-      showApiKeyPrompt('The saved API key is not working. Enter a new key to update .env.', true);
-      return;
-    }
-
-    showApiKeyPrompt('Add your NVIDIA API key to chat or process sources. You can still prepare links and files.', false);
-    return;
+    const config = await (await fetch('/api/config')).json();
+    if (config.hasKey && config.isValid) state.apiKey = '__env__'; // marker: key is on the server
+    problem = config.hasKey && !config.isValid ? 'The saved NVIDIA key does not work. Paste a new one.' : '';
   } catch (e) { /* server not ready yet */ }
 
-  showApp();
-  showApiKeyPrompt('Could not verify the server API key. Start the backend, then try again.', true);
+  syncApiKeyDependentUI();
+  showView();
+  await refreshKnowledgeAndSnapshots(true);
+  if (problem) showApiKeyPrompt(problem);
+}
+
+// ===== PAGES =====
+function showView() {
+  const name = Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : 'chat';
+  const isStart = name === 'chat' && !els.messages.childElementCount;
+  const shown = isStart ? 'start' : name;
+
+  for (const view of $$('.view')) view.hidden = view.id !== `view-${shown}`;
+  for (const link of $$('.top nav a')) {
+    if (link.hash === `#${shown}`) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  document.title = isStart ? 'FastFrwd' : `${VIEWS[name]} - FastFrwd`;
+
+  // One form for both places, so what is typed and picked stays
+  const slot = isStart ? els.startSlot : els.chatSlot;
+  if (name === 'chat' && els.askForm.parentElement !== slot) slot.append(els.askForm);
+  if (shown === 'chat') scrollToBottom();
+  if (shown === 'settings') refreshSettingsKeyStatus();
+}
+
+function go(name) {
+  if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
+  showView();
+  window.scrollTo(0, 0);
+  $('.view:not([hidden])').focus();
 }
 
 // AI tools on this computer that can answer instead of NVIDIA
 async function loadEngines() {
   try {
-    const { agents } = await (await fetch('/api/chat/engines')).json();
-    if (agents.length === 0) return;
-
-    els.engine.replaceChildren(new Option('NVIDIA', ''), ...agents.map((agent) => {
-      const group = document.createElement('optgroup');
-      group.label = agent.name;
-      group.append(...agent.models.map((model) => new Option(model, `${agent.id}:${model}`)));
-      return group;
-    }));
-    const saved = localStorage.getItem('engine') || '';
-    els.engine.value = [...els.engine.options].some((o) => o.value === saved) ? saved : '';
-    els.engineRow.style.display = '';
+    ({ agents: state.agents } = await (await fetch('/api/chat/engines')).json());
   } catch (e) { /* NVIDIA still works */ }
+
+  els.engine.replaceChildren(new Option('NVIDIA', ''), ...state.agents.map(({ id, name }) => new Option(name, id)));
+  // Before the redesign the model was saved along with it, as "codex:gpt-6-luna"
+  const saved = (localStorage.getItem('engine') || '').split(':')[0];
+  els.engine.value = state.agents.some(({ id }) => id === saved) ? saved : '';
+}
+
+function pickedModel({ id, models }) {
+  const saved = localStorage.getItem(`model_${id}`);
+  return models.includes(saved) ? saved : models[0];
+}
+
+// "codex:gpt-6-luna" for an AI tool, empty for NVIDIA
+function pickedEngine() {
+  const agent = state.agents.find(({ id }) => id === els.engine.value);
+  return agent ? `${agent.id}:${pickedModel(agent)}` : '';
+}
+
+function renderAiList() {
+  const row = (name, note) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<div><strong></strong><p class="small"></p></div>';
+    li.querySelector('strong').textContent = name;
+    li.querySelector('p').textContent = note;
+    return li;
+  };
+  els.aiList.replaceChildren(
+    row('NVIDIA', hasApiKey() ? 'Connected. The fastest.' : 'Needs a key, see NVIDIA key.'),
+    ...state.agents.map((agent) => {
+      const li = row(agent.name, AI_NOTES[agent.id] || '');
+      const label = document.createElement('label');
+      const select = document.createElement('select');
+      select.className = 'field';
+      select.append(...agent.models.map((model) => new Option(model.replace(/^opencode\//, ''), model)));
+      select.value = pickedModel(agent);
+      select.addEventListener('change', () => localStorage.setItem(`model_${agent.id}`, select.value));
+      select.setAttribute('aria-label', `Model for ${agent.name}`);
+      label.append('Model', select);
+      li.append(label);
+      return li;
+    }),
+  );
 }
 
 async function refreshKnowledgeAndSnapshots(showResumePrompt) {
@@ -192,33 +235,20 @@ async function refreshKnowledgeAndSnapshots(showResumePrompt) {
   if (showResumePrompt) maybeShowResumeModal();
 }
 
-function showApp() {
-  deactivateModal(els.apiModal, { restoreFocus: false });
-  deactivateModal(els.resumeModal, { restoreFocus: false });
-  deactivateModal(els.settingsModal, { restoreFocus: false });
-  els.mainLayout.style.display = 'flex';
-  syncApiKeyDependentUI();
-}
-
-function showApiKeyPrompt(message = '', isError = false) {
-  if (message) {
-    setApiHint(message, isError);
-  } else {
-    setApiHint('Add your NVIDIA API key to chat or process sources. You can still prepare links and files.');
+// Asks for a key on the page that is open: on the start page itself, otherwise in Settings
+function showApiKeyPrompt(message) {
+  if (!$('#view-start').hidden) {
+    setApiHint(message, true);
+    els.apiKeyInput.focus();
+    return;
   }
-  els.apiKeyInput.value = '';
-  activateModal(els.apiModal, {
-    initialFocus: els.apiKeyInput,
-    onEscape: closeApiKeyPrompt,
-  });
+  go('settings');
+  setStatus(els.settingsStatus, message, 'error');
+  els.settingsApiKeyInput.focus();
 }
 
-function closeApiKeyPrompt() {
-  deactivateModal(els.apiModal, { restoreFocus: true });
-}
-
-function showResumeModal(summary) {
-  els.resumeModalSummary.textContent = summary;
+function showResumeModal(title) {
+  els.resumeModalTitle.textContent = title;
   activateModal(els.resumeModal, {
     initialFocus: els.resumeNow,
     onEscape: deferHeldJobs,
@@ -424,21 +454,16 @@ function handleModalKeydown(event) {
 }
 
 function maybeShowResumeModal() {
-  const playlistPending = state.playlistSnapshot?.canResume;
-  const uploadPending = state.uploadSnapshot?.canResume;
-  if (!playlistPending && !uploadPending) return;
-
+  const { pending: videos, canResume: hasVideos } = state.playlistSnapshot || {};
+  const { pending: files, canResume: hasFiles } = state.uploadSnapshot || {};
+  const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const parts = [];
-  if (playlistPending && state.playlistSnapshot?.pending) {
-    const p = state.playlistSnapshot.pending;
-    parts.push(`Playlist: ${p.heldVideos || 0} paused, ${p.failedVideos || 0} failed`);
-  }
-  if (uploadPending && state.uploadSnapshot?.pending) {
-    const u = state.uploadSnapshot.pending;
-    parts.push(`Files: ${u.heldFiles || 0} paused, ${u.failedFiles || 0} failed`);
-  }
+  if (hasVideos) parts.push(count(videos.heldVideos + videos.pendingVideos, 'video'));
+  if (hasFiles) parts.push(count(files.heldFiles + files.pendingFiles, 'file'));
+  if (parts.length === 0) return;
 
-  showResumeModal(parts.join(' | '));
+  const isOne = parts.length === 1 && parts[0].startsWith('1 ');
+  showResumeModal(`${parts.join(' and ')} ${isOne ? 'is' : 'are'} not loaded yet`);
 }
 
 async function resumeHeldJobs() {
@@ -489,47 +514,40 @@ async function deferHeldJobs() {
 
 // ===== EVENT LISTENERS =====
 function setupEventListeners() {
-  // API Key
+  window.addEventListener('hashchange', showView);
+  window.addEventListener('popstate', showView);
+
+  // Keys
   els.apiKeySave.addEventListener('click', saveApiKey);
   els.apiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveApiKey(); });
-  if (els.apiModalClose) els.apiModalClose.addEventListener('click', closeApiKeyPrompt);
-  els.changeKey.addEventListener('click', () => openSettingsModal());
-  if (els.settingsClose) els.settingsClose.addEventListener('click', closeSettingsModal);
-  if (els.settingsBackHome) els.settingsBackHome.addEventListener('click', closeSettingsModal);
-  if (els.settingsSaveKey) els.settingsSaveKey.addEventListener('click', saveSettingsApiKey);
-  if (els.settingsApiKeyInput) {
-    els.settingsApiKeyInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') saveSettingsApiKey();
-    });
-  }
-  if (els.settingsDeleteKey) els.settingsDeleteKey.addEventListener('click', deleteSettingsApiKey);
-  if (els.settingsClearSources) els.settingsClearSources.addEventListener('click', clearAllSourcesFromSettings);
-  if (els.confirmCancel) els.confirmCancel.addEventListener('click', () => closeConfirmDialog(false));
-  if (els.confirmAccept) els.confirmAccept.addEventListener('click', () => closeConfirmDialog(true));
-  els.engine.addEventListener('change', () => localStorage.setItem('engine', els.engine.value));
+  els.settingsSaveKey.addEventListener('click', saveSettingsApiKey);
+  els.settingsApiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSettingsApiKey(); });
+  els.settingsDeleteKey.addEventListener('click', deleteSettingsApiKey);
+  els.settingsClearSources.addEventListener('click', clearAllSourcesFromSettings);
+
+  // Pop-ups
+  els.confirmCancel.addEventListener('click', () => closeConfirmDialog(false));
+  els.confirmAccept.addEventListener('click', () => closeConfirmDialog(true));
   els.confirmAlt.addEventListener('click', () => closeConfirmDialog('alt'));
+  els.resumeNow.addEventListener('click', resumeHeldJobs);
+  els.resumeLater.addEventListener('click', deferHeldJobs);
+  els.proofClose.addEventListener('click', () => els.proof.close());
+  els.proof.addEventListener('click', (e) => { if (e.target === els.proof) els.proof.close(); }); // the backdrop
 
-  // Sidebar
-  els.sidebarToggle.addEventListener('click', toggleSidebar);
-  els.sidebarOpen.addEventListener('click', toggleSidebar);
-
-  // Tabs
-  $$('.tab').forEach(tab => {
-    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
-    tab.addEventListener('keydown', handleTabKeydown);
-  });
+  // Start page
+  els.startAddPlaylist.addEventListener('click', addPlaylistFromStart);
+  els.startPlaylistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPlaylistFromStart(); });
+  els.startUpload.addEventListener('click', () => els.fileInput.click());
+  els.starters.addEventListener('click', handleStarterPromptClick);
 
   // Playlist
   els.loadPlaylist.addEventListener('click', loadPlaylist);
-  if (els.cancelPlaylist) {
-    els.cancelPlaylist.addEventListener('click', cancelPlaylistProcessing);
-  }
-  if (els.retryPlaylist) {
-    els.retryPlaylist.addEventListener('click', retryPausedPlaylist);
-  }
+  els.cancelPlaylist.addEventListener('click', cancelPlaylistProcessing);
+  els.retryPlaylist.addEventListener('click', retryPausedPlaylist);
   els.playlistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadPlaylist(); });
+  els.videoList.addEventListener('click', onVideoRowActionClick);
 
-  // File Upload
+  // Files
   els.browseFiles.addEventListener('click', (e) => { e.stopPropagation(); els.fileInput.click(); });
   els.dropZone.addEventListener('click', (e) => {
     if (e.target.closest('button')) return; // don't double-trigger from button
@@ -539,109 +557,35 @@ function setupEventListeners() {
   els.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); els.dropZone.classList.add('dragover'); });
   els.dropZone.addEventListener('dragleave', () => els.dropZone.classList.remove('dragover'));
   els.dropZone.addEventListener('drop', handleFileDrop);
+  els.fileList.addEventListener('click', onFileRowActionClick);
 
   // Chat
-  els.sendBtn.addEventListener('click', sendMessage);
+  els.askForm.addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
   els.chatInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
   els.chatInput.addEventListener('input', autoResizeTextarea);
+  els.engine.addEventListener('change', () => localStorage.setItem('engine', els.engine.value));
+  els.mode.addEventListener('change', showModeHint);
+  els.sourceFilter.addEventListener('change', renderSideSources);
+  els.sideSources.addEventListener('click', onSideSourceClick);
   els.newChat.addEventListener('click', startNewChat);
   els.chatList.addEventListener('click', onChatListClick);
-  if (els.welcomeScreen) {
-    els.welcomeScreen.addEventListener('click', handleStarterPromptClick);
-  }
+}
 
-  // Sources
-  els.closeSources.addEventListener('click', () => closeSourcePanel());
-  els.videoList.addEventListener('click', onVideoRowActionClick);
-  els.fileList.addEventListener('click', onFileRowActionClick);
-  document.addEventListener('keydown', handleGlobalKeydown);
-
-  // Resume modal
-  els.resumeNow.addEventListener('click', resumeHeldJobs);
-  els.resumeLater.addEventListener('click', deferHeldJobs);
+function addPlaylistFromStart() {
+  els.playlistUrl.value = els.startPlaylistUrl.value;
+  els.startPlaylistUrl.value = '';
+  go('sources');
+  loadPlaylist();
 }
 
 function handleStarterPromptClick(event) {
-  const chip = event.target.closest('.prompt-chip');
-  if (!chip) return;
-
-  const prompt = chip.dataset.prompt?.trim();
+  const { prompt } = event.target.closest('button')?.dataset || {};
   if (!prompt) return;
-
   els.chatInput.value = prompt;
   autoResizeTextarea();
   els.chatInput.focus();
-}
-
-function handleTabKeydown(event) {
-  const tabs = Array.from($$('.tab'));
-  const currentIndex = tabs.indexOf(event.currentTarget);
-  if (currentIndex === -1) return;
-
-  let nextIndex = currentIndex;
-  if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
-  if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-  if (event.key === 'Home') nextIndex = 0;
-  if (event.key === 'End') nextIndex = tabs.length - 1;
-
-  if (nextIndex === currentIndex) return;
-  event.preventDefault();
-  const nextTab = tabs[nextIndex];
-  switchTab(nextTab.dataset.tab);
-  nextTab.focus();
-}
-
-function initSourcePanelAccessibility() {
-  if (!els.sourcePanel) return;
-  els.sourcePanel.setAttribute('role', 'region');
-  els.sourcePanel.setAttribute('aria-hidden', 'true');
-}
-
-function setSourceBadgeExpandedState(expanded) {
-  const badges = document.querySelectorAll('.source-badge');
-  badges.forEach((badge) => {
-    badge.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-  });
-}
-
-function openSourcePanel(triggerEl) {
-  if (!els.sourcePanel) return;
-  state.sourcePanel.open = true;
-  state.sourcePanel.lastTrigger = triggerEl instanceof HTMLElement
-    ? triggerEl
-    : document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-  els.sourcePanel.classList.add('open');
-  els.sourcePanel.setAttribute('aria-hidden', 'false');
-  setSourceBadgeExpandedState(true);
-  if (els.closeSources && typeof els.closeSources.focus === 'function') {
-    els.closeSources.focus();
-  }
-}
-
-function closeSourcePanel() {
-  if (!els.sourcePanel) return;
-  state.sourcePanel.open = false;
-  els.sourcePanel.classList.remove('open');
-  els.sourcePanel.setAttribute('aria-hidden', 'true');
-  setSourceBadgeExpandedState(false);
-
-  const target = state.sourcePanel.lastTrigger;
-  state.sourcePanel.lastTrigger = null;
-  if (target && typeof target.focus === 'function') {
-    target.focus();
-  }
-}
-
-function handleGlobalKeydown(event) {
-  if (event.key !== 'Escape') return;
-  if (state.modal.active) return;
-  if (!state.sourcePanel.open) return;
-  event.preventDefault();
-  closeSourcePanel();
 }
 
 // ===== API KEY =====
@@ -650,62 +594,25 @@ function hasApiKey() {
 }
 
 function syncApiKeyDependentUI() {
-  const missingKey = !hasApiKey();
-  if (!state.isStreaming) els.sendBtn.disabled = false;
-  els.chatInput.placeholder = missingKey
-    ? 'Add API key to chat with your sources...'
-    : CHAT_INPUT_PLACEHOLDER;
-}
-
-function closeSettingsModal() {
-  deactivateModal(els.settingsModal, { restoreFocus: true });
+  els.keyReady.hidden = !hasApiKey();
+  els.keyMissing.hidden = hasApiKey();
+  $('.step-number').classList.toggle('done', hasApiKey());
+  const others = state.agents.map(({ name }) => name).join(', ');
+  setApiHint(`The key stays on this computer.${others ? ` No key? Pick one of these under "Answer with" instead: ${others}.` : ''}`);
+  renderAiList();
 }
 
 async function refreshSettingsKeyStatus() {
-  if (!els.settingsKeyStatus) return;
-
+  let config = {};
+  let text = 'Could not check the key right now.';
   try {
-    const response = await fetch('/api/config');
-    const raw = await response.text();
-    const config = raw ? JSON.parse(raw) : {};
-
-    if (config.hasKey && config.isValid) {
-      els.settingsKeyStatus.textContent = config.reason || `Connected (${config.keyPreview || 'nvapi-***'})`;
-      if (els.settingsDeleteKey) els.settingsDeleteKey.disabled = false;
-      return;
-    }
-
-    if (config.hasKey && !config.isValid) {
-      els.settingsKeyStatus.textContent = 'Configured key is invalid';
-      if (els.settingsDeleteKey) els.settingsDeleteKey.disabled = false;
-      return;
-    }
-
-    els.settingsKeyStatus.textContent = 'Missing';
-    if (els.settingsDeleteKey) els.settingsDeleteKey.disabled = true;
-  } catch {
-    els.settingsKeyStatus.textContent = hasApiKey() ? 'Connected' : 'Unknown';
-    if (els.settingsDeleteKey) els.settingsDeleteKey.disabled = !hasApiKey();
-  }
-}
-
-function openSettingsModal(statusMessage = '', isError = false) {
-  if (els.settingsStatus) {
-    els.settingsStatus.innerHTML = '';
-    if (statusMessage) {
-      setStatus(els.settingsStatus, statusMessage, isError ? 'error' : '');
-    }
-  }
-
-  if (els.settingsApiKeyInput) {
-    els.settingsApiKeyInput.value = '';
-  }
-
-  refreshSettingsKeyStatus();
-  activateModal(els.settingsModal, {
-    initialFocus: els.settingsApiKeyInput,
-    onEscape: closeSettingsModal,
-  });
+    config = await (await fetch('/api/config')).json();
+    if (!config.hasKey) text = 'No key saved yet. Get a free one at build.nvidia.com.';
+    else if (!config.isValid) text = 'The saved key does not work.';
+    else text = config.reason || `Saved, ends in ${config.keyPreview.slice(-4)}. It stays on this computer.`;
+  } catch (e) { /* server not ready yet */ }
+  els.settingsKeyStatus.textContent = text;
+  els.settingsDeleteKey.disabled = !config.hasKey;
 }
 
 async function saveApiKeyToServer(key) {
@@ -723,7 +630,7 @@ async function saveApiKeyToServer(key) {
   }
 
   if (!response.ok || data.error) {
-    throw new Error(data.error || 'Could not save API key');
+    throw new Error(data.error || 'Could not save the key');
   }
 
   return data;
@@ -742,7 +649,7 @@ async function removeApiKeyFromServer() {
   }
 
   if (!response.ok || data.error) {
-    throw new Error(data.error || 'Could not delete API key');
+    throw new Error(data.error || 'Could not delete the key');
   }
 
   return data;
@@ -751,50 +658,40 @@ async function removeApiKeyFromServer() {
 async function saveApiKey() {
   const key = els.apiKeyInput.value.trim();
   if (!key) {
-    setApiHint('Please enter a valid NVIDIA API key.', true);
+    setApiHint('Paste your NVIDIA key first.', true);
     return;
   }
 
   els.apiKeySave.disabled = true;
-  setApiHint('Validating key and saving it to .env...');
-
+  setApiHint('Checking the key...');
   try {
-    const data = await saveApiKeyToServer(key);
-
+    await saveApiKeyToServer(key);
     state.apiKey = '__env__';
-    state.envKeyPreview = data.keyPreview || null;
-    syncApiKeyDependentUI();
-    setApiHint(`Connected (${data.keyPreview || 'nvapi-***'})`);
     els.apiKeyInput.value = '';
-    els.apiKeyInput.blur();
+    syncApiKeyDependentUI();
   } catch (err) {
     setApiHint(err.message, true);
-    return;
   } finally {
     els.apiKeySave.disabled = false;
   }
-
-  showApp();
-  await refreshKnowledgeAndSnapshots(true);
 }
 
 async function saveSettingsApiKey() {
   const key = els.settingsApiKeyInput?.value.trim() || '';
   if (!key) {
-    setStatus(els.settingsStatus, 'Enter a valid NVIDIA API key.', 'error');
+    setStatus(els.settingsStatus, 'Paste your NVIDIA key first.', 'error');
     return;
   }
 
   els.settingsSaveKey.disabled = true;
-  setStatus(els.settingsStatus, 'Validating and saving API key...');
+  setStatus(els.settingsStatus, 'Checking the key...');
 
   try {
-    const data = await saveApiKeyToServer(key);
+    await saveApiKeyToServer(key);
     state.apiKey = '__env__';
-    state.envKeyPreview = data.keyPreview || null;
     syncApiKeyDependentUI();
-    if (els.settingsApiKeyInput) els.settingsApiKeyInput.value = '';
-    setStatus(els.settingsStatus, `Connected (${data.keyPreview || 'nvapi-***'}).`, 'success');
+    els.settingsApiKeyInput.value = '';
+    setStatus(els.settingsStatus, 'The new key works and is saved.', 'success');
     await refreshSettingsKeyStatus();
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
@@ -806,45 +703,36 @@ async function saveSettingsApiKey() {
 
 async function deleteSettingsApiKey() {
   const confirmed = await showConfirmDialog({
-    title: 'Delete saved API key?',
-    message: 'You will stay in chat, but sending messages and processing sources will require adding a key again.',
+    title: 'Delete your NVIDIA key?',
+    message: 'NVIDIA cannot answer until you add a key again. Your chats and sources stay.',
     confirmText: 'Delete key',
   });
   if (!confirmed) return;
 
   els.settingsDeleteKey.disabled = true;
-  setStatus(els.settingsStatus, 'Removing API key...');
+  setStatus(els.settingsStatus, 'Deleting the key...');
 
   try {
     await removeApiKeyFromServer();
     state.apiKey = '';
-    state.envKeyPreview = null;
     syncApiKeyDependentUI();
-    setStatus(els.settingsStatus, 'API key removed. Add a key to continue.', 'success');
+    setStatus(els.settingsStatus, 'The key is deleted.', 'success');
     await refreshSettingsKeyStatus();
   } catch (err) {
     setStatus(els.settingsStatus, err.message, 'error');
     await refreshSettingsKeyStatus();
-  } finally {
-    els.settingsDeleteKey.disabled = false;
   }
 }
 
-function requireApiKey(message, statusContainer) {
+function requireApiKey() {
   if (hasApiKey()) return true;
-
-  const prompt = message || 'Add your NVIDIA API key in Settings to continue.';
-  if (statusContainer) {
-    setStatus(statusContainer, prompt, 'error');
-  }
-  showApiKeyPrompt(prompt, true);
+  showApiKeyPrompt('NVIDIA needs a key before it can answer. Paste one here, or pick another AI under "Answer with".');
   return false;
 }
 
 function setApiHint(message, isError = false) {
-  if (!els.apiHint) return;
   els.apiHint.textContent = message;
-  els.apiHint.style.color = isError ? 'var(--error)' : 'var(--text-muted)';
+  els.apiHint.classList.toggle('problem', isError);
 }
 
 // Rate limits and other errors must not ask for a new key
@@ -852,42 +740,18 @@ function isApiKeyIssue(message) {
   return /API error \((401|403)\)|API key is required/i.test(String(message || ''));
 }
 
-function handleApiKeyFailure(message) {
+function handleApiKeyFailure() {
   state.apiKey = '';
   syncApiKeyDependentUI();
-  showApiKeyPrompt(`The saved API key failed: ${message}. Add a new key to continue.`, true);
-}
-
-// ===== SIDEBAR =====
-function toggleSidebar() {
-  state.sidebarOpen = !state.sidebarOpen;
-  els.sidebar.classList.toggle('collapsed');
-  els.sidebarOpen.style.display = state.sidebarOpen ? 'none' : 'flex';
-}
-
-function switchTab(tabName) {
-  $$('.tab').forEach((t) => {
-    const isActive = t.dataset.tab === tabName;
-    t.classList.toggle('active', isActive);
-    t.setAttribute('aria-selected', isActive ? 'true' : 'false');
-    t.setAttribute('tabindex', isActive ? '0' : '-1');
-  });
-
-  $$('.tab-panel').forEach((p) => {
-    const isActive = p.id === `tab-${tabName}`;
-    p.classList.toggle('active', isActive);
-    p.setAttribute('aria-hidden', isActive ? 'false' : 'true');
-  });
+  showApiKeyPrompt('NVIDIA did not accept the saved key. Paste a new one.');
 }
 
 // ===== PLAYLIST LOADING =====
 async function loadPlaylist() {
   if (state.isPlaylistProcessing) return;
-  if (!requireApiKey('Add API key in Settings before loading a playlist.', els.playlistStatus)) return;
-
   const url = els.playlistUrl.value.trim();
   if (!url) {
-    setStatus(els.playlistStatus, 'Paste a YouTube playlist URL to continue.', 'error');
+    setStatus(els.playlistStatus, 'Paste a YouTube playlist link first.', 'error');
     els.playlistUrl.focus();
     return;
   }
@@ -896,7 +760,7 @@ async function loadPlaylist() {
   if (!normalizedUrl) {
     setStatus(
       els.playlistStatus,
-      'Enter a valid YouTube playlist URL that includes `list=`.',
+      'This is not a playlist link. Open the playlist on YouTube and copy that link, it has "list=" in it.',
       'error'
     );
     els.playlistUrl.focus();
@@ -944,8 +808,6 @@ async function resumePlaylist() {
 }
 
 async function resumeFiles() {
-  if (!requireApiKey('Add API key in Settings before resuming files.', els.uploadStatus)) return;
-
   try {
     setStatus(els.uploadStatus, 'Resuming paused file processing...');
     const response = await fetch('/api/upload/resume', {
@@ -968,7 +830,7 @@ async function resumeFiles() {
     await loadSources();
   } catch (err) {
     setStatus(els.uploadStatus, `Could not resume files: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure(err.message);
+    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   }
 }
 
@@ -1008,23 +870,28 @@ async function loadPendingSnapshots() {
 
 function updatePlaylistControls() {
   const isProcessing = state.isPlaylistProcessing;
-  const showRetry = !isProcessing && state.playlistPaused;
 
-  els.loadPlaylist.style.display = showRetry ? 'none' : 'inline-flex';
   els.loadPlaylist.disabled = isProcessing;
-  els.loadPlaylistText.style.display = isProcessing ? 'none' : 'inline';
-  els.playlistSpinner.style.display = isProcessing ? 'block' : 'none';
+  els.cancelPlaylist.hidden = !isProcessing;
+  els.cancelPlaylist.disabled = state.cancelPlaylistInFlight;
+  els.cancelPlaylist.textContent = state.cancelPlaylistInFlight ? 'Pausing...' : 'Pause';
+  els.retryPlaylist.hidden = isProcessing || !state.playlistPaused;
+  els.retryPlaylist.disabled = state.cancelPlaylistInFlight;
+  if (!isProcessing) els.playlistProgress.hidden = true;
+}
 
-  if (els.cancelPlaylist) {
-    els.cancelPlaylist.style.display = isProcessing ? 'inline-flex' : 'none';
-    els.cancelPlaylist.disabled = !isProcessing || state.cancelPlaylistInFlight;
-    els.cancelPlaylist.textContent = state.cancelPlaylistInFlight ? 'Cancelling...' : 'Cancel';
-  }
-
-  if (els.retryPlaylist) {
-    els.retryPlaylist.style.display = showRetry ? 'inline-flex' : 'none';
-    els.retryPlaylist.disabled = isProcessing || state.cancelPlaylistInFlight;
-  }
+// The server reports a video once it is finished, so the next waiting one is being loaded
+function showLoading(done, total) {
+  const next = Array.from(els.videoList.children).find((row) => row.dataset.status === 'pending');
+  if (!next) return;
+  updateVideoItem(next.id.replace('video-', ''), 'processing');
+  setStatus(els.playlistStatus, `Loading video ${done + 1} of ${total}: ${next.querySelector('.video-title').textContent}`);
+  els.playlistProgress.hidden = false;
+  els.playlistProgress.replaceChildren(...Array.from({ length: Math.min(total, 30) }, (_, i) => {
+    const box = document.createElement('i');
+    box.classList.toggle('full', i < Math.round((done / total) * Math.min(total, 30)));
+    return box;
+  }));
 }
 
 function markRemainingPlaylistItemsHeld() {
@@ -1034,7 +901,7 @@ function markRemainingPlaylistItemsHeld() {
 
     const videoId = row.id.replace('video-', '');
     if (!videoId) return;
-    updateVideoItem(videoId, 'held', 'Paused. Click Retry to continue.');
+    updateVideoItem(videoId, 'held');
   });
 }
 
@@ -1045,7 +912,7 @@ async function cancelPlaylistProcessing() {
   updatePlaylistControls();
 
   try {
-    setStatus(els.playlistStatus, 'Cancelling playlist processing. Remaining videos will be paused...');
+    setStatus(els.playlistStatus, 'Pausing...');
     const response = await fetch('/api/playlist/defer', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1061,7 +928,7 @@ async function cancelPlaylistProcessing() {
     }
 
     if (!response.ok || data.error) {
-      throw new Error(data.error || 'Could not cancel playlist processing');
+      throw new Error(data.error || 'the server did not answer');
     }
 
     if (state.playlistAbortController) {
@@ -1076,11 +943,11 @@ async function cancelPlaylistProcessing() {
       data.pending.items.forEach(hydrateVideoItemFromSnapshot);
     }
 
-    setStatus(els.playlistStatus, 'Playlist paused. Remaining videos are held; use Retry on any video to continue later.', 'success');
+    setStatus(els.playlistStatus, 'Paused. The videos that are ready can already be asked about.');
     await loadSources();
   } catch (err) {
-    setStatus(els.playlistStatus, `Could not cancel playlist processing: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure(err.message);
+    setStatus(els.playlistStatus, `Could not pause: ${err.message}`, 'error');
+    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
     state.cancelPlaylistInFlight = false;
     updatePlaylistControls();
@@ -1089,11 +956,9 @@ async function cancelPlaylistProcessing() {
 
 async function retryPausedPlaylist() {
   if (state.isPlaylistProcessing || state.cancelPlaylistInFlight) return;
-  if (!requireApiKey('Add API key in Settings before resuming this playlist.', els.playlistStatus)) return;
-
   state.playlistPaused = false;
   updatePlaylistControls();
-  setStatus(els.playlistStatus, 'Resuming paused playlist videos...');
+  setStatus(els.playlistStatus, 'Continuing...');
 
   const resumed = await resumePlaylist();
   if (resumed) return;
@@ -1161,9 +1026,9 @@ async function streamPlaylistRequest(endpoint, payload) {
     success = true;
   } catch (err) {
     if (err?.name !== 'AbortError') {
-      setStatus(els.playlistStatus, `Could not process this playlist: ${err.message}`, 'error');
+      setStatus(els.playlistStatus, `Could not load this playlist: ${err.message}`, 'error');
       if (isApiKeyIssue(err.message)) {
-        handleApiKeyFailure(err.message);
+        handleApiKeyFailure();
       }
     }
   }
@@ -1177,58 +1042,31 @@ async function streamPlaylistRequest(endpoint, payload) {
 
 function handlePlaylistEvent(data) {
   if (data.videoCount !== undefined && data.videos) {
-    // Playlist info received
-    setStatus(els.playlistStatus, `Found ${data.videoCount} videos in "${data.title}". Processing now.`, 'success');
-    data.videos.forEach(v => {
-      const status = v.status || 'pending';
-      addVideoItem(v.id, v.title, v.duration, status);
-      if (v.message) updateVideoItem(v.id, status, v.message);
+    setStatus(els.playlistStatus, `Found ${data.videoCount} videos in "${data.title}".`);
+    data.videos.forEach((v) => {
+      addVideoItem(v.id, v.title, v.duration, v.status || 'pending');
+      if (v.message) updateVideoItem(v.id, v.status || 'pending', v.message);
     });
+    showLoading(data.videos.filter((v) => v.status === 'done' || v.status === 'failed').length, data.videoCount);
     return;
   }
 
   if (data.videoId && data.status) {
     updateVideoItem(data.videoId, data.status, data.message);
     if (data.processed !== undefined) {
-      setStatus(els.playlistStatus, `Processing video ${data.processed} of ${data.total}. You can keep chatting.`);
+      showLoading(data.processed, data.total);
     }
-    if (typeof data.totalSourcesInStore === 'number') {
-      els.statSources.textContent = data.totalSourcesInStore;
-    }
-    if (typeof data.totalChunksInStore === 'number') {
-      els.statChunks.textContent = data.totalChunksInStore;
-    }
-    if (typeof data.totalSourcesInStore === 'number' && typeof data.totalChunksInStore === 'number') {
-      els.chatSubtitle.textContent = `${data.totalSourcesInStore} sources ready | ${data.totalChunksInStore} study sections indexed`;
-    }
-    if (data.status === 'done' || data.status === 'failed' || data.status === 'skipped') {
-      scheduleSourceSync();
-    }
+    if (['done', 'failed', 'skipped'].includes(data.status)) scheduleSourceSync();
     return;
   }
 
   if (data.totalVideos !== undefined) {
-    // Complete
-    setStatus(els.playlistStatus,
-      `Done: ${data.processedVideos} videos indexed, ${data.failedVideos} failed. ${data.totalChunks} study sections ready.`,
-      'success'
-    );
-
-    if (typeof data.totalSourcesInStore === 'number') {
-      els.statSources.textContent = data.totalSourcesInStore;
-    }
-    if (typeof data.totalChunksInStore === 'number') {
-      els.statChunks.textContent = data.totalChunksInStore;
-    }
+    const failed = data.failedVideos ? ` ${data.failedVideos} could not be loaded, see below.` : '';
+    setStatus(els.playlistStatus, `Done, ${data.processedVideos} videos are ready.${failed}`, 'success');
+    return;
   }
 
-  if (data.message && !data.videoId && !data.totalVideos) {
-    if (isApiKeyIssue(data.message)) {
-      handleApiKeyFailure(data.message);
-      return;
-    }
-    setStatus(els.playlistStatus, data.message);
-  }
+  if (data.message) setStatus(els.playlistStatus, data.message);
 }
 
 function scheduleSourceSync() {
@@ -1240,25 +1078,18 @@ function scheduleSourceSync() {
 
 function getStatusMeta(status) {
   const map = {
-    processing: { label: 'Processing', tone: 'working' },
-    embedding: { label: 'Embedding', tone: 'working' },
+    processing: { label: 'Loading', tone: 'working' },
+    embedding: { label: 'Loading', tone: 'working' },
     done: { label: 'Ready', tone: 'done' },
-    failed: { label: 'Failed', tone: 'failed' },
+    failed: { label: "Can't load", tone: 'failed' },
     skipped: { label: 'Skipped', tone: 'skipped' },
-    pending: { label: 'Pending', tone: 'pending' },
+    pending: { label: 'Waiting', tone: 'pending' },
     held: { label: 'Paused', tone: 'held' },
   };
   return map[status] || map.pending;
 }
 
-function statusIconHtml(status, className = 'status-icon') {
-  const meta = getStatusMeta(status);
-  return `<span class="${className} status-${meta.tone}" role="img" aria-label="${meta.label}" title="${meta.label}"></span>`;
-}
-
 function addVideoItem(id, title, duration, status) {
-  const safeTitle = escapeHtml(title);
-  const safeDuration = escapeHtml(duration);
   let item = document.getElementById(`video-${id}`);
   if (!item) {
     item = document.createElement('div');
@@ -1267,79 +1098,44 @@ function addVideoItem(id, title, duration, status) {
     item.dataset.sourceId = `video_${id}`;
     item.dataset.sourceType = 'video';
     item.innerHTML = `
-      ${statusIconHtml(status)}
-      <span class="video-title" title="${safeTitle}">${safeTitle}</span>
-      <span class="video-duration">${safeDuration}</span>
-      <button class="source-retry-btn hidden" title="Retry indexing this video" data-video-id="${id}">Retry</button>
-      <button class="source-remove-btn hidden" title="Remove this transcript source" aria-label="Remove this transcript source" data-source-id="video_${id}" data-source-type="video">${TRASH_ICON}</button>
+      <span class="video-title"></span>
+      <span class="video-duration"></span>
+      <span class="row-status"></span>
+      <button type="button" class="text-btn source-retry-btn" data-video-id="${escapeHtml(id)}">Try again</button>
+      <button type="button" class="text-btn source-remove-btn" data-source-id="video_${escapeHtml(id)}" data-source-type="video">Remove</button>
+      <p class="row-problem"></p>
     `;
     els.videoList.appendChild(item);
-  } else {
-    item.dataset.sourceId = `video_${id}`;
-    item.dataset.sourceType = 'video';
-
-    const titleEl = item.querySelector('.video-title');
-    const durationEl = item.querySelector('.video-duration');
-    if (titleEl) {
-      titleEl.textContent = title;
-      titleEl.title = title;
-    }
-    if (durationEl) durationEl.textContent = duration;
-
-    if (!item.querySelector('.source-retry-btn')) {
-      const retryBtn = document.createElement('button');
-      retryBtn.className = 'source-retry-btn hidden';
-      retryBtn.title = 'Retry indexing this video';
-      retryBtn.dataset.videoId = id;
-      retryBtn.textContent = 'Retry';
-      item.appendChild(retryBtn);
-    }
-
-    if (!item.querySelector('.source-remove-btn')) {
-      const removeBtn = document.createElement('button');
-      removeBtn.className = 'source-remove-btn hidden';
-      removeBtn.title = 'Remove this transcript source';
-      removeBtn.setAttribute('aria-label', 'Remove this transcript source');
-      removeBtn.dataset.sourceId = `video_${id}`;
-      removeBtn.dataset.sourceType = 'video';
-      removeBtn.innerHTML = TRASH_ICON;
-      item.appendChild(removeBtn);
-    }
   }
-
+  item.querySelector('.video-title').textContent = title;
+  item.querySelector('.video-duration').textContent = duration === 'Unknown' ? '' : duration;
   updateVideoItem(id, status, '');
 }
 
 function updateVideoItem(videoId, status, message) {
-  const item = $(`#video-${videoId}`);
+  const item = document.getElementById(`video-${videoId}`);
   if (!item) return;
 
   item.dataset.status = status;
-
-  const meta = getStatusMeta(status);
-  const statusIcon = item.querySelector('.status-icon');
-  if (statusIcon) {
-    statusIcon.className = `status-icon status-${meta.tone}`;
-    statusIcon.setAttribute('aria-label', meta.label);
-    statusIcon.setAttribute('title', meta.label);
+  showRowStatus(item, status, message);
+  const title = item.querySelector('.video-title').textContent;
+  for (const [button, visible, action] of [
+    [item.querySelector('.source-retry-btn'), status === 'failed' || status === 'held', status === 'held' ? 'Load' : 'Try again'],
+    [item.querySelector('.source-remove-btn'), status === 'done' || status === 'skipped', 'Remove'],
+  ]) {
+    button.hidden = !visible;
+    button.disabled = false;
+    button.textContent = action;
+    button.setAttribute('aria-label', `${action}: ${title}`);
   }
-  item.classList.toggle('done', status === 'done');
+}
 
-  const removeBtn = item.querySelector('.source-remove-btn');
-  const retryBtn = item.querySelector('.source-retry-btn');
-  const canRemove = status === 'done' || status === 'skipped';
-  const canRetry = status === 'failed' || status === 'held';
-
-  if (retryBtn) {
-    retryBtn.classList.toggle('hidden', !canRetry);
-    retryBtn.disabled = false;
-  }
-  if (removeBtn) {
-    removeBtn.classList.toggle('hidden', !canRemove);
-    removeBtn.disabled = false;
-  }
-
-  item.title = message || '';
+function showRowStatus(item, status, message) {
+  const { label, tone } = getStatusMeta(status);
+  const statusEl = item.querySelector('.row-status');
+  statusEl.textContent = label;
+  statusEl.dataset.tone = tone;
+  item.querySelector('.row-problem').textContent = status === 'failed' ? message || '' : '';
 }
 
 // ===== FILE UPLOAD =====
@@ -1352,6 +1148,7 @@ function handleFileDrop(e) {
 
 function handleFileSelect(e) {
   const files = Array.from(e.target.files);
+  if (files.length > 0) go('sources');
   uploadFiles(files);
   e.target.value = '';
 }
@@ -1364,9 +1161,9 @@ async function resolveNameClashes(files) {
 
   for (const file of files) {
     const choice = !names.has(file.name) ? 'alt' : await showConfirmDialog({
-      title: 'You already have this file',
-      message: `"${file.name}" is already in your sources.`,
-      detail: 'Replace removes the old version once the new one is ready.',
+      title: `"${file.name}" is already added`,
+      message: 'Replace the old one with this file, or keep both?',
+      tone: 'normal',
       confirmText: 'Replace',
       altText: 'Keep both',
     });
@@ -1379,14 +1176,12 @@ async function resolveNameClashes(files) {
 
 async function uploadFiles(selected) {
   if (selected.length === 0) return;
-  if (!requireApiKey('Add API key in Settings before uploading files.', els.uploadStatus)) return;
-
   const { chosen: files, replace } = await resolveNameClashes(selected);
   if (files.length === 0) return;
 
   // Show file items as pending
   files.forEach(f => addFileItem(f.name, 'pending'));
-  setStatus(els.uploadStatus, `Uploading ${files.length} file(s). Processing starts automatically.`);
+  setStatus(els.uploadStatus, `Loading ${files.length === 1 ? files[0].name : `${files.length} files`}...`);
 
   const formData = new FormData();
   formData.append('apiKey', state.apiKey);
@@ -1403,9 +1198,9 @@ async function uploadFiles(selected) {
 
     if (data.error) {
       if (isApiKeyIssue(data.error)) {
-        handleApiKeyFailure(data.error);
+        handleApiKeyFailure();
       }
-      setStatus(els.uploadStatus, `Could not process uploaded files: ${data.error}`, 'error');
+      setStatus(els.uploadStatus, `Could not load the files: ${data.error}`, 'error');
       // Mark all pending files as failed
       files.forEach(f => {
         addFileItem(f.name, 'failed', { message: data.error });
@@ -1420,390 +1215,287 @@ async function uploadFiles(selected) {
 
     const successCount = data.results.filter(r => r.status === 'done').length;
     setStatus(els.uploadStatus,
-      `${successCount}/${data.results.length} files processed. ${data.totalChunks} study sections ready.`,
+      successCount === data.results.length ? 'Done, ready to ask about.' : `${successCount} of ${data.results.length} files are ready, see below.`,
       'success'
     );
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
     if (isApiKeyIssue(err.message)) {
-      handleApiKeyFailure(err.message);
+      handleApiKeyFailure();
     }
     setStatus(els.uploadStatus, `Could not upload files: ${err.message}`, 'error');
   }
 }
 
 function addFileItem(filename, status, info) {
-  const ext = escapeHtml(filename.split('.').pop().toUpperCase());
-  const safeFilename = escapeHtml(filename);
-
-  // Reuse existing row for this source/file when possible
-  let item = null;
-  if (info?.sourceId) {
-    item = Array.from(els.fileList.children).find(
-      el => el.dataset.sourceId === info.sourceId
-    );
-  }
-  if (!item) {
-    item = Array.from(els.fileList.children).find(
-      el => el.dataset.filename === filename
-    );
-  }
-  
+  const rows = Array.from(els.fileList.children);
+  // Reuse the row of this file when there is one
+  let item = rows.find((el) => info?.sourceId && el.dataset.sourceId === info.sourceId)
+    || rows.find((el) => el.dataset.filename === filename);
   if (!item) {
     item = document.createElement('div');
     item.className = 'file-item';
     item.dataset.filename = filename;
-    els.fileList.insertBefore(item, els.fileList.firstChild);
+    els.fileList.prepend(item);
   }
 
   item.dataset.status = status;
-  if (info?.id) {
-    item.dataset.itemId = info.id;
-  }
+  if (info?.id) item.dataset.itemId = info.id;
   if (info?.sourceId) {
     item.dataset.sourceId = info.sourceId;
     item.dataset.sourceType = 'file';
   }
 
-  let errorMsgHtml = '';
-  if (status === 'failed' && info?.message) {
-    errorMsgHtml = `<div class="file-error-text">${escapeHtml(info.message)}</div>`;
-  }
-
-  const sourceId = item.dataset.sourceId || '';
-  const itemId = item.dataset.itemId || '';
-  const showRemove = status === 'done' && !!sourceId;
-  const showRetry = (status === 'failed' || status === 'held') && !!itemId;
-
   item.innerHTML = `
-    <div class="file-item-header">
-      <span class="file-badge">${ext}</span>
-      <span class="file-name" title="${safeFilename}">${safeFilename}</span>
-      ${statusIconHtml(status, 'file-status')}
-      <button class="source-retry-btn ${showRetry ? '' : 'hidden'}" title="Retry indexing this file" data-item-id="${itemId}">Retry</button>
-      <button class="source-remove-btn ${showRemove ? '' : 'hidden'}" title="Remove this file source" aria-label="Remove this file source" data-source-id="${sourceId}" data-source-type="file">${TRASH_ICON}</button>
-    </div>
-    ${errorMsgHtml}
+    <span class="file-name"></span>
+    <span class="video-duration"></span>
+    <span class="row-status"></span>
+    <button type="button" class="text-btn source-retry-btn">Try again</button>
+    <button type="button" class="text-btn source-remove-btn" data-source-type="file">Remove</button>
+    <p class="row-problem"></p>
   `;
+  item.querySelector('.file-name').textContent = filename;
+  item.querySelector('.video-duration').textContent = fileKind(filename);
+  showRowStatus(item, status, info?.message);
 
-  if (info?.chunkCount) {
-    item.title = `${info.chunkCount} chunks, ${(info.charCount / 1000).toFixed(0)}K chars`;
-    item.classList.remove('error-item');
-  } else if (status === 'failed' && info?.message) {
-    item.title = info.message;
-    item.classList.add('error-item');
-  }
+  const { sourceId, itemId } = item.dataset;
+  const retry = item.querySelector('.source-retry-btn');
+  retry.hidden = !((status === 'failed' || status === 'held') && itemId);
+  retry.dataset.itemId = itemId || '';
+  if (status === 'held') retry.textContent = 'Load';
+  retry.setAttribute('aria-label', `${retry.textContent}: ${filename}`);
+  const remove = item.querySelector('.source-remove-btn');
+  remove.hidden = !(status === 'done' && sourceId);
+  remove.dataset.sourceId = sourceId || '';
+  remove.setAttribute('aria-label', `Remove: ${filename}`);
+}
+
+function fileKind(filename) {
+  const ext = filename.split('.').pop().toUpperCase();
+  return ext === 'DOCX' ? 'Word' : ext;
 }
 
 // ===== CHAT =====
 async function sendMessage() {
   const message = els.chatInput.value.trim();
   if (!message || state.isStreaming) return;
-  if (!els.engine.value && !requireApiKey('Add API key in Settings before sending a message.')) return;
+  if (!els.engine.value && !requireApiKey()) return;
 
   state.isStreaming = true;
   lockChats(true);
   els.sendBtn.disabled = true;
   els.chatInput.value = '';
   els.chatInput.style.height = 'auto';
-  els.welcomeScreen.classList.add('hidden');
 
-  // Add user message
-  appendMessage('user', message);
+  appendQuestion(message);
+  const entry = appendAnswer();
+  const live = entry.querySelector('.text');
+  live.className = 'text waiting';
+  live.setAttribute('role', 'status');
+  live.textContent = state.sources.length > 0 ? 'Searching your sources' : 'Thinking';
+  showView();
 
-  // Add typing indicator
-  const typingId = appendTyping();
-
+  let answer = '';
   try {
     const response = await fetch('/api/chat/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey, sourceId: els.sourceFilter.value, engine: els.engine.value, mode: els.mode.value }),
+      body: JSON.stringify({
+        message,
+        sessionId: state.sessionId,
+        apiKey: state.apiKey,
+        sourceId: els.sourceFilter.value,
+        engine: pickedEngine(),
+        mode: els.mode.value,
+      }),
     });
-
     if (!response.ok) {
       const { error } = await response.json().catch(() => ({}));
-      throw new Error(error || `Chat request failed (${response.status})`);
-    }
-    if (!response.body) {
-      throw new Error('Streaming response was empty');
+      throw new Error(error || `the server answered with ${response.status}`);
     }
 
-    // Remove typing indicator
-    removeTyping(typingId);
-
-    // Stream the response
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let fullResponse = '';
     let sources = [];
-    let streamError = '';
-    let pendingRender = false;
-    let renderRafId = 0;
-    let renderTimerId = 0;
-    let lastRenderAt = 0;
-    let lastRenderedLength = 0;
-    let currentEvent = 'message';
-    const RENDER_INTERVAL_MS = 120;
-    const msgEl = appendMessage('assistant', '');
-    const contentEl = msgEl.querySelector('.message-text');
-    // AI tools can take a while, the first words replace the dots
-    contentEl.innerHTML = '<div class="typing-indicator"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div>';
-
-    function renderResponse() {
-      if (!fullResponse) return;
-      if (fullResponse.length === lastRenderedLength) return;
-      contentEl.textContent = fullResponse;
-      lastRenderedLength = fullResponse.length;
-      scrollToBottom();
+    let problem = '';
+    let frame = 0;
+    let pieces = 0;
+    for await (const { event, data } of readEvents(response.body)) {
+      if (event === 'sources') sources = data;
+      if (event === 'error') problem = data.message;
+      if (event !== 'token') continue;
+      answer += data.token;
+      pieces++;
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        showLive(live, answer);
+      });
     }
+    cancelAnimationFrame(frame);
 
-    function renderFinalMarkdown() {
-      if (!fullResponse) return;
-      contentEl.innerHTML = renderMarkdown(fullResponse);
-      scrollToBottom();
-    }
-
-    function flushRender() {
-      if (renderTimerId) {
-        clearTimeout(renderTimerId);
-        renderTimerId = 0;
-      }
-      if (renderRafId) {
-        cancelAnimationFrame(renderRafId);
-        renderRafId = 0;
-      }
-      pendingRender = false;
-      renderResponse();
-    }
-
-    function scheduleRender(force = false) {
-      if (pendingRender && !force) return;
-
-      const startRafRender = () => {
-        if (renderRafId) return;
-        pendingRender = true;
-        renderRafId = requestAnimationFrame(() => {
-          renderRafId = 0;
-          lastRenderAt = performance.now();
-          pendingRender = false;
-          renderResponse();
-        });
-      };
-
-      if (force) {
-        flushRender();
-        return;
-      }
-
-      const now = performance.now();
-      const elapsed = now - lastRenderAt;
-      const delay = Math.max(0, RENDER_INTERVAL_MS - elapsed);
-
-      if (delay === 0) {
-        startRafRender();
-        return;
-      }
-
-      if (renderTimerId) return;
-      pendingRender = true;
-      renderTimerId = setTimeout(() => {
-        renderTimerId = 0;
-        startRafRender();
-      }, delay);
-    }
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
-
-      for (const line of lines) {
-        if (line.startsWith('event: ')) {
-          currentEvent = line.slice(7).trim();
-          continue;
-        }
-
-        if (!line.startsWith('data: ')) continue;
-
-        const payload = line.slice(6);
-        if (!payload) continue;
-
-        if (currentEvent === 'sources') {
-          try {
-            const parsedSources = JSON.parse(payload);
-            if (Array.isArray(parsedSources)) {
-              sources = parsedSources;
-            }
-          } catch (e) { /* skip */ }
-          continue;
-        }
-
-        try {
-          const data = JSON.parse(payload);
-          if (data.token) {
-            fullResponse += data.token;
-            scheduleRender();
-          } else if (data.message && currentEvent !== 'done') {
-            streamError = data.message;
-          }
-        } catch (e) { /* skip */ }
-      }
-    }
-
-    // Final render to ensure all content is displayed
-    scheduleRender(true);
-    renderFinalMarkdown();
-
-    if (!fullResponse && !streamError) contentEl.textContent = 'No answer came back. Please try again.';
-
-    if (streamError && !fullResponse) {
-      msgEl.remove();
-      appendMessage('assistant', `I could not finish that response: ${streamError}`);
-      if (isApiKeyIssue(streamError)) {
-        handleApiKeyFailure(streamError);
-      }
-    }
-
-    // Add source badges
-    if (sources.length > 0) {
-      addSourceBadges(msgEl, sources);
-    }
-
+    if (!answer) throw new Error(problem || 'no answer came back');
+    renderAnswer(entry, answer, sources);
+    // It came in one piece: start reading at the question, not at the end
+    if (pieces === 1) entry.previousElementSibling.scrollIntoView({ block: 'start' });
   } catch (err) {
-    removeTyping(typingId);
-    appendMessage('assistant', `I could not send that request: ${err.message}`);
-    if (isApiKeyIssue(err.message)) {
-      handleApiKeyFailure(err.message);
-    }
+    showProblem(entry, err.message);
+    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   }
 
   state.isStreaming = false;
+  els.sendBtn.disabled = false;
   lockChats(false);
   loadChats().catch(() => {}); // the answer is on screen, the list can wait
-  syncApiKeyDependentUI();
-  els.chatInput.focus();
+  if (!$('#view-chat').hidden) els.chatInput.focus({ preventScroll: true });
 }
 
-function appendMessage(role, content) {
-  const div = document.createElement('div');
-  div.className = `message ${role}`;
+async function* readEvents(body) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const blocks = (buffer + value).split('\n\n');
+    buffer = blocks.pop();
+    for (const block of blocks) {
+      const [, event, data] = /^event: (.*)\ndata: (.*)$/.exec(block) || [];
+      if (event) yield { event, data: JSON.parse(data) };
+    }
+  }
+}
 
-  const avatar = role === 'assistant'
-    ? '<svg class="avatar-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="5" y="6" width="14" height="12" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5V6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="11.5" r="1" fill="currentColor"/><circle cx="14.5" cy="11.5" r="1" fill="currentColor"/><path d="M9 15C9.9 15.7 11 16 12 16C13 16 14.1 15.7 15 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
-    : '<svg class="avatar-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="12" cy="8.5" r="3.2" stroke="currentColor" stroke-width="1.8"/><path d="M6.5 18.5C7.6 15.9 9.6 14.5 12 14.5C14.4 14.5 16.4 15.9 17.5 18.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  div.innerHTML = `
-    <div class="message-avatar">${avatar}</div>
-    <div class="message-content">
-      <div class="message-text">${content ? renderMarkdown(content) : ''}</div>
-    </div>
-  `;
-
-  els.messages.appendChild(div);
+function appendQuestion(text) {
+  const entry = document.createElement('div');
+  entry.className = 'entry question';
+  entry.classList.toggle('long', text.length > LONG_QUESTION || text.includes('\n'));
+  entry.innerHTML = '<div class="margin"></div><h2></h2>';
+  entry.querySelector('h2').textContent = text;
+  els.messages.append(entry);
   scrollToBottom();
-  return div;
 }
 
-function appendTyping() {
-  const id = 'typing-' + Date.now();
-  const div = document.createElement('div');
-  div.className = 'message assistant';
-  div.id = id;
-  div.innerHTML = `
-    <div class="message-avatar"><svg class="avatar-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect x="5" y="6" width="14" height="12" rx="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5V6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.5" cy="11.5" r="1" fill="currentColor"/><circle cx="14.5" cy="11.5" r="1" fill="currentColor"/><path d="M9 15C9.9 15.7 11 16 12 16C13 16 14.1 15.7 15 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></div>
-    <div class="message-content">
-      <div class="typing-indicator">
-        <div class="typing-dot"></div>
-        <div class="typing-dot"></div>
-        <div class="typing-dot"></div>
-      </div>
-    </div>
-  `;
-  els.messages.appendChild(div);
+function appendAnswer() {
+  const entry = document.createElement('div');
+  entry.className = 'entry answer';
+  entry.innerHTML = '<div class="margin"></div><div class="text"></div>';
+  els.messages.append(entry);
   scrollToBottom();
-  return id;
+  return entry;
 }
 
-function removeTyping(id) {
-  const el = document.getElementById(id);
-  if (el) el.remove();
+// Follow the text only for someone who is reading at the bottom
+function showLive(live, answer) {
+  const box = els.messages;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  live.className = 'text live';
+  live.textContent = answer.replace(CITATION, '');
+  if (atBottom) scrollToBottom();
 }
 
-function addSourceBadges(msgEl, sources) {
-  const contentEl = msgEl.querySelector('.message-content');
-  const sourcesDiv = document.createElement('div');
-  sourcesDiv.className = 'message-sources';
-
-  sources.forEach((s, i) => {
-    const badge = document.createElement('button');
-    badge.type = 'button';
-    badge.className = 'source-badge';
-    const tags = (s.numbers || []).map((n) => `[S${n}]`).join(' ');
-    const match = s.similarity === null ? '' : ` (${s.similarity}%)`;
-    badge.textContent = `${tags} ${s.source || `Source ${i + 1}`}${match}`.trim();
-    badge.setAttribute('aria-label', `View source ${s.source || `Source ${i + 1}`}`);
-    badge.setAttribute('aria-controls', 'source-panel');
-    badge.setAttribute('aria-expanded', 'false');
-    badge.addEventListener('click', () => showSources(sources, badge));
-    sourcesDiv.appendChild(badge);
-  });
-
-  contentEl.appendChild(sourcesDiv);
+function showProblem(entry, message) {
+  entry.innerHTML = '<div class="margin"></div><div class="text problem" role="alert"></div>';
+  entry.querySelector('.text').textContent = message.includes('(429)')
+    ? 'NVIDIA is busy. Wait a minute, or choose another AI under "Answer with".'
+    : `That did not work: ${message.replace(/[.\s]+$/, '')}. Try again, or choose another AI under "Answer with".`;
+  scrollToBottom();
 }
 
-function showSources(sources, triggerEl) {
-  els.sourceList.innerHTML = '';
-  sources.forEach((s, i) => {
-    const card = document.createElement('div');
-    card.className = 'source-card';
+/**
+ * One row per paragraph, with the proof for that paragraph in the margin
+ */
+function renderAnswer(entry, markdown, sources = []) {
+  const proofs = new Map(sources.flatMap((source) => {
+    // Chats saved before the redesign only know the numbers
+    const list = source.proofs || source.numbers.map((number) => ({ number, text: source.text }));
+    return list.map((proof) => [proof.number, { ...proof, source }]);
+  }));
 
-    const header = document.createElement('div');
-    header.className = 'source-card-header';
+  const page = document.createElement('div');
+  page.innerHTML = renderMarkdown(markdown);
+  let lastSource;
+  entry.replaceChildren(...[...page.childNodes].flatMap((node) => {
+    if (!node.textContent.trim() && node.nodeName !== 'HR') return [];
+    const margin = document.createElement('div');
+    margin.className = 'margin';
+    const seen = new Set();
+    for (const number of takeCitations(node)) {
+      const proof = proofs.get(number);
+      const key = proof && `${proof.source.sourceId} ${proof.timestamp}`;
+      if (!proof || seen.has(key)) continue;
+      seen.add(key);
+      margin.append(proofButton(proof));
+      if (proof.source.sourceId !== lastSource) margin.append(proofFrom(proof.source.source));
+      lastSource = proof.source.sourceId;
+    }
+    const text = document.createElement('div');
+    text.className = 'text';
+    text.append(node);
+    return [margin, text];
+  }));
+}
 
-    const nameEl = document.createElement('span');
-    nameEl.className = 'source-card-name';
-    nameEl.textContent = s.source || `Source ${i + 1}`;
+// Removes the [S1] tags from the text and returns their numbers
+function takeCitations(node) {
+  const numbers = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  const texts = node.nodeType === Node.TEXT_NODE ? [node] : [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const text of texts) {
+    if (text.parentElement?.closest('code')) continue;
+    text.data = text.data.replace(CITATION, (tag) => {
+      numbers.push(...tag.match(/\d+/g).map(Number));
+      return '';
+    });
+  }
+  return new Set(numbers);
+}
 
-    const scoreEl = document.createElement('span');
-    scoreEl.className = 'source-card-score';
-    scoreEl.textContent = s.similarity === null ? 'Keyword match' : `${s.similarity}% match`;
+function proofButton(proof) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'proof-btn';
+  button.textContent = proof.source.type === 'video' ? `Video ${proof.timestamp || ''}`.trim() : 'File';
+  button.setAttribute('aria-label', `${button.textContent}, show where this came from: ${proof.source.source}`);
+  button.addEventListener('click', () => showProof(proof));
+  return button;
+}
 
-    const textEl = document.createElement('div');
-    textEl.className = 'source-card-text';
-    textEl.textContent = s.text || '';
+function proofFrom(name) {
+  const from = document.createElement('span');
+  from.className = 'proof-from';
+  from.textContent = name.length > 48 ? `${name.slice(0, 46).trim()}...` : name;
+  return from;
+}
 
-    const typeEl = document.createElement('div');
-    typeEl.className = 'source-card-type';
-    typeEl.textContent = s.type === 'video' ? 'Video transcript' : 'Uploaded file';
+function showProof({ source, timestamp, text }) {
+  const name = document.createElement('strong');
+  name.textContent = source.source;
+  els.proofSource.replaceChildren(name, ...(timestamp ? [`Video at ${timestamp}`] : []));
+  // Passages are cut at a fixed length, so the first and last word are often not whole
+  els.proofText.textContent = `"...${text.replace(/\.\.\.$/, '').replace(/^\S+\s|\s\S+$/g, '').trim()}..."`;
 
-    header.appendChild(nameEl);
-    header.appendChild(scoreEl);
-    card.appendChild(header);
-    card.appendChild(textEl);
-    card.appendChild(typeEl);
-
-    els.sourceList.appendChild(card);
-  });
-  openSourcePanel(triggerEl);
+  els.proofLink.hidden = source.type !== 'video';
+  if (source.type === 'video') {
+    const seconds = (timestamp || '0').split(':').reduce((total, part) => total * 60 + Number(part), 0);
+    els.proofLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(source.sourceId.replace(/^video_/, ''))}&t=${seconds}s`;
+    els.proofLink.textContent = timestamp ? `Open video at ${timestamp}` : 'Open video';
+  }
+  els.proof.showModal();
 }
 
 // ===== SAVED CHATS =====
 function switchToChat(id, { messages, mode }) {
   state.sessionId = id;
-  els.mode.value = mode || '';
   localStorage.setItem('session_id', id);
-  closeSourcePanel();
-  els.messages.innerHTML = '';
+  els.mode.value = mode || '';
+  showModeHint();
+  els.messages.replaceChildren();
   for (const { role, content, sources } of messages) {
-    const msgEl = appendMessage(role, content);
-    if (sources?.length > 0) addSourceBadges(msgEl, sources);
+    if (role === 'user') appendQuestion(content);
+    else renderAnswer(appendAnswer(), content, sources);
   }
-  els.welcomeScreen.classList.toggle('hidden', messages.length > 0);
-  markOpenChat();
+}
+
+function showModeHint() {
+  els.modeHint.textContent = MODE_NOTES[els.mode.value];
 }
 
 async function showChat(id) {
@@ -1814,38 +1506,41 @@ async function showChat(id) {
 
 function startNewChat() {
   switchToChat(crypto.randomUUID(), { messages: [] });
-  els.chatsStatus.innerHTML = '';
+  go('chat');
   els.chatInput.focus();
 }
 
 async function loadChats() {
   const { chats } = await (await fetch('/api/chat/chats')).json();
-  els.chatList.replaceChildren(...chats.map(({ id, title, updatedAt }) => {
-    const row = document.createElement('li');
-    row.className = 'video-item';
-    row.dataset.chatId = id;
-    row.innerHTML = `
-      <button type="button" class="chat-open">
-        <span class="video-title"></span>
-        <span class="video-duration">${new Date(updatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
-      </button>
-      <button type="button" class="source-remove-btn" title="Delete this chat">${TRASH_ICON}</button>
+  els.chatList.replaceChildren(...chats.map(({ id, title, preview, updatedAt, mode }) => {
+    const card = document.createElement('li');
+    card.className = 'chat-card';
+    card.dataset.chatId = id;
+    card.innerHTML = `
+      <button type="button" class="chat-open"><span class="chat-title"></span><span class="chat-preview"></span></button>
+      <div class="chat-foot"><span></span><button type="button" class="text-btn">Delete</button></div>
     `;
-    row.querySelector('.video-title').textContent = title;
-    row.querySelector('.chat-open').title = title;
-    row.querySelector('.source-remove-btn').setAttribute('aria-label', `Delete chat: ${title}`);
-    return row;
+    card.querySelector('.chat-title').textContent = title;
+    card.querySelector('.chat-preview').textContent = preview;
+    const name = els.mode.querySelector(`option[value="${mode || ''}"]`)?.textContent || 'Normal';
+    card.querySelector('.chat-foot span').textContent = `${whenText(updatedAt)}, ${name} mode`;
+    card.querySelector('.text-btn').setAttribute('aria-label', `Delete chat: ${title}`);
+    return card;
   }));
-  els.chatsEmpty.classList.toggle('hidden', chats.length > 0);
-  markOpenChat();
+
+  const add = document.createElement('li');
+  add.className = 'chat-new';
+  add.innerHTML = '<button type="button">Start a new chat</button>';
+  els.chatList.append(add);
 }
 
-function markOpenChat() {
-  for (const row of els.chatList.children) {
-    const isOpen = row.dataset.chatId === state.sessionId;
-    row.classList.toggle('active', isOpen);
-    row.querySelector('.chat-open').setAttribute('aria-current', isOpen);
-  }
+function whenText(iso) {
+  const date = new Date(iso);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86400000);
+  if (days === 0) return `Today, ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return date.toLocaleDateString('en', { weekday: 'long' });
+  return date.toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // Switching away while an answer is written would lose sight of it
@@ -1855,19 +1550,21 @@ function lockChats(locked) {
 }
 
 async function onChatListClick(event) {
-  const row = event.target.closest('.video-item');
   const button = event.target.closest('button');
-  if (!row || !button) return;
+  if (!button) return;
+  if (button.closest('.chat-new')) {
+    startNewChat();
+    return;
+  }
 
-  const { chatId } = row.dataset;
+  const card = button.closest('.chat-card');
   els.chatsStatus.innerHTML = '';
   try {
     if (button.classList.contains('chat-open')) {
-      await showChat(chatId);
-      // On a small screen the sidebar covers the chat
-      if (state.sidebarOpen && window.matchMedia('(max-width: 768px)').matches) toggleSidebar();
+      await showChat(card.dataset.chatId);
+      go('chat');
     } else {
-      await removeChat(chatId, row.querySelector('.video-title').textContent);
+      await removeChat(card.dataset.chatId, card.querySelector('.chat-title').textContent);
     }
   } catch (err) {
     setStatus(els.chatsStatus, `That did not work: ${err.message}`, 'error');
@@ -1877,7 +1574,7 @@ async function onChatListClick(event) {
 async function removeChat(id, title) {
   const confirmed = await showConfirmDialog({
     title: 'Delete this chat?',
-    message: 'Its questions and answers are deleted for good. Your sources stay.',
+    message: 'Its questions and answers are gone for good. Your videos and files stay.',
     detail: title,
     confirmText: 'Delete chat',
   });
@@ -1888,20 +1585,19 @@ async function removeChat(id, title) {
   if (id === state.sessionId) switchToChat(crypto.randomUUID(), { messages: [] });
   await loadChats();
   setStatus(els.chatsStatus, 'Chat deleted.', 'success');
-  (els.chatList.querySelector('button') || els.newChat).focus(); // the button that had focus is gone
+  els.chatList.querySelector('button').focus(); // the button that had focus is gone
 }
 
 async function clearAllSourcesFromSettings() {
   const confirmed = await showConfirmDialog({
-    title: 'Clear all sources?',
-    message: 'This removes all playlist transcripts and uploaded files.',
-    detail: 'Your chats and API key stay.',
-    confirmText: 'Clear sources',
+    title: 'Remove all sources?',
+    message: `${countSources(state.sources)} will be removed. Your past chats and your key stay.`,
+    confirmText: 'Remove all sources',
   });
   if (!confirmed) return;
 
   els.settingsClearSources.disabled = true;
-  setStatus(els.settingsStatus, 'Clearing all sources...');
+  setStatus(els.settingsStatus, 'Removing all sources...');
 
   try {
     const response = await fetch('/api/playlist/clear', { method: 'DELETE' });
@@ -1914,7 +1610,7 @@ async function clearAllSourcesFromSettings() {
     }
 
     if (!response.ok || data.error) {
-      throw new Error(data.error || 'Could not clear all sources');
+      throw new Error(data.error || 'the server did not answer');
     }
 
     if (state.playlistAbortController) {
@@ -1932,17 +1628,20 @@ async function clearAllSourcesFromSettings() {
     els.uploadStatus.innerHTML = '';
 
     await refreshKnowledgeAndSnapshots(false);
-    setStatus(els.settingsStatus, 'All sources cleared. Your chats are still in the Chats tab.', 'success');
+    setStatus(els.settingsStatus, 'All sources are removed.', 'success');
   } catch (err) {
-    setStatus(els.settingsStatus, `Could not clear all sources: ${err.message}`, 'error');
+    setStatus(els.settingsStatus, `Could not remove the sources: ${err.message}`, 'error');
   } finally {
-    els.settingsClearSources.disabled = false;
+    els.settingsClearSources.disabled = state.sources.length === 0;
   }
 }
 
 // ===== UTILITIES =====
 function scrollToBottom() {
-  els.messagesContainer.scrollTop = els.messagesContainer.scrollHeight;
+  const box = els.messages;
+  box.scrollTop = box.scrollHeight;
+  // On a phone the whole page scrolls instead
+  if (box.scrollHeight <= box.clientHeight && !$('#view-chat').hidden) box.lastElementChild?.scrollIntoView({ block: 'nearest' });
 }
 
 function autoResizeTextarea() {
@@ -1976,25 +1675,62 @@ function setStatus(container, message, type = '') {
 // Offer a choice only when there is one, and keep the current pick if it still exists
 function updateSourceFilter() {
   const picked = els.sourceFilter.value;
-  els.sourceFilter.replaceChildren(
-    new Option('All sources', ''),
-    ...state.sources.map((s) => new Option(s.name || s.id, s.id)),
-  );
+  const group = (label, type) => {
+    const el = document.createElement('optgroup');
+    el.label = label;
+    el.append(...state.sources.filter((s) => s.type === type).map((s) => new Option(s.name || s.id, s.id)));
+    return el;
+  };
+  els.sourceFilter.replaceChildren(new Option('All sources', ''), ...[group('Only one video', 'video'), group('Only one file', 'file')].filter((g) => g.children.length > 0));
   els.sourceFilter.value = state.sources.some((s) => s.id === picked) ? picked : '';
-  els.sourceFilterRow.style.display = state.sources.length > 1 ? '' : 'none';
+  els.sourceFilterRow.hidden = state.sources.length < 2;
 }
 
-function updateKnowledgeStats(sources, totalChunks) {
+function countSources(sources) {
+  const count = (type, name) => {
+    const n = sources.filter((s) => s.type === type).length;
+    return n > 0 ? `${n} ${name}${n === 1 ? '' : 's'}` : '';
+  };
+  return [count('video', 'video'), count('file', 'file')].filter(Boolean).join(' and ');
+}
+
+// The list next to the chat. Clicking one asks about that source only.
+function renderSideSources() {
+  const picked = els.sourceFilter.value;
+  const shown = state.sources.slice(0, SIDE_SOURCES);
+  if (picked && !shown.some((s) => s.id === picked)) shown.splice(-1, 1, state.sources.find((s) => s.id === picked));
+  els.sideSources.replaceChildren(...shown.map((source) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<button type="button"><span class="name"></span><span class="length"></span></button>';
+    const button = li.firstElementChild;
+    button.dataset.sourceId = source.id;
+    button.setAttribute('aria-pressed', source.id === picked);
+    button.title = 'Ask about this one only';
+    li.querySelector('.name').textContent = source.name || source.id;
+    li.querySelector('.length').textContent = source.type === 'file' ? fileKind(source.name || '') : (source.duration || '').replace('Unknown', '');
+    return li;
+  }));
+  els.seeAll.textContent = state.sources.length > 0 ? `See all ${state.sources.length}` : 'No sources yet, add some';
+}
+
+function onSideSourceClick(event) {
+  const { sourceId } = event.target.closest('button')?.dataset || {};
+  if (!sourceId) return;
+  els.sourceFilter.value = els.sourceFilter.value === sourceId ? '' : sourceId;
+  renderSideSources();
+  els.chatInput.focus();
+}
+
+function updateKnowledgeStats(sources) {
   state.sources = sources;
   updateSourceFilter();
-  els.statSources.textContent = sources.length;
-  els.statChunks.textContent = totalChunks;
-
-  if (sources.length > 0) {
-    els.chatSubtitle.textContent = `${sources.length} sources ready | ${totalChunks} study sections indexed`;
-  } else {
-    els.chatSubtitle.textContent = 'Skip long playlists. Load sources and ask your first question.';
-  }
+  renderSideSources();
+  const count = countSources(sources);
+  els.sourcesReady.hidden = !count;
+  els.sourcesReady.textContent = `${count} ready. You can add more here.`;
+  $$('.step-number')[1].classList.toggle('done', Boolean(count));
+  els.clearText.textContent = count ? `Removes ${count} from FastFrwd. Your past chats and your key stay.` : 'There is nothing to remove yet.';
+  els.settingsClearSources.disabled = !count;
 }
 
 function extractVideoIdFromSource(source) {
@@ -2047,7 +1783,7 @@ function reconcileRowsWithKnownSources(sources) {
 
     if ((status === 'done' || status === 'skipped') && !knownSourceIds.has(sourceId)) {
       const videoId = row.id.replace('video-', '');
-      updateVideoItem(videoId, 'held', 'Not in the current knowledge base. Retry to index again.');
+      updateVideoItem(videoId, 'held', 'Removed.');
     }
   });
 
@@ -2060,7 +1796,7 @@ function reconcileRowsWithKnownSources(sources) {
       addFileItem(row.dataset.filename || sourceId, 'failed', {
         id: row.dataset.itemId || '',
         sourceId,
-        message: 'Not in the current knowledge base. Re-upload to index again.',
+        message: 'Removed. Upload it again to use it.',
       });
     }
   });
@@ -2078,7 +1814,7 @@ function hydrateSourceLists(sources) {
       if (!existing) {
         addVideoItem(videoId, source.name || `Video ${videoId}`, source.duration || 'Unknown', 'done');
       }
-      updateVideoItem(videoId, 'done', 'Loaded from existing knowledge base');
+      updateVideoItem(videoId, 'done');
       continue;
     }
 
@@ -2132,11 +1868,9 @@ function onFileRowActionClick(event) {
 }
 
 async function retryPlaylistVideo(videoId, button) {
-  if (!requireApiKey('Add API key in Settings before retrying this video.', els.playlistStatus)) return;
-
   button.disabled = true;
   try {
-    setStatus(els.playlistStatus, 'Retrying this video...');
+    setStatus(els.playlistStatus, 'Loading this video...');
     const response = await fetch(`/api/playlist/retry/${encodeURIComponent(videoId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2155,28 +1889,26 @@ async function retryPlaylistVideo(videoId, button) {
     const finalStatus = data.result?.status || data.item?.status;
     const finalMessage = data.result?.message || data.item?.message || '';
     if (finalStatus === 'done') {
-      setStatus(els.playlistStatus, 'Video re-indexed successfully.', 'success');
+      setStatus(els.playlistStatus, 'The video is ready.', 'success');
     } else if (finalStatus === 'failed') {
-      setStatus(els.playlistStatus, `Video retry finished, but it still failed: ${finalMessage || 'Unknown error'}`, 'error');
+      setStatus(els.playlistStatus, `This video could not be loaded: ${finalMessage || 'unknown problem'}`, 'error');
     } else {
-      setStatus(els.playlistStatus, finalMessage || 'Video retry finished.', 'success');
+      setStatus(els.playlistStatus, finalMessage || 'Done.', 'success');
     }
 
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
-    setStatus(els.playlistStatus, `Could not retry this video: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure(err.message);
+    setStatus(els.playlistStatus, `Could not load this video: ${err.message}`, 'error');
+    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
     button.disabled = false;
   }
 }
 
 async function retryUploadedFile(itemId, button) {
-  if (!requireApiKey('Add API key in Settings before retrying this file.', els.uploadStatus)) return;
-
   button.disabled = true;
   try {
-    setStatus(els.uploadStatus, 'Retrying this file...');
+    setStatus(els.uploadStatus, 'Loading this file...');
     const response = await fetch(`/api/upload/retry/${encodeURIComponent(itemId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2195,29 +1927,29 @@ async function retryUploadedFile(itemId, button) {
     const finalStatus = data.item?.status;
     const finalMessage = data.item?.message || '';
     if (finalStatus === 'done') {
-      setStatus(els.uploadStatus, 'File re-indexed successfully.', 'success');
+      setStatus(els.uploadStatus, 'The file is ready.', 'success');
     } else if (finalStatus === 'failed') {
-      setStatus(els.uploadStatus, `File retry finished, but it still failed: ${finalMessage || 'Unknown error'}`, 'error');
+      setStatus(els.uploadStatus, `This file could not be loaded: ${finalMessage || 'unknown problem'}`, 'error');
     } else {
-      setStatus(els.uploadStatus, finalMessage || 'File retry finished.', 'success');
+      setStatus(els.uploadStatus, finalMessage || 'Done.', 'success');
     }
 
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
-    setStatus(els.uploadStatus, `Could not retry this file: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure(err.message);
+    setStatus(els.uploadStatus, `Could not load this file: ${err.message}`, 'error');
+    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
     button.disabled = false;
   }
 }
 
 async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
-  const thing = sourceType === 'video' ? 'transcript' : 'file';
+  const thing = sourceType === 'video' ? 'video' : 'file';
   const confirmed = await showConfirmDialog({
     title: `Remove this ${thing}?`,
-    message: 'This source will be removed from the indexed knowledge base.',
+    message: 'You can no longer ask about it. Your past chats stay.',
     detail: label,
-    confirmText: 'Remove source',
+    confirmText: 'Remove',
   });
   if (!confirmed) return;
 
@@ -2250,14 +1982,14 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
       if (!canRetry) {
         row.remove();
       } else {
-        updateVideoItem(videoId, 'held', 'Removed from knowledge base. Click Retry to index again.');
+        updateVideoItem(videoId, 'held', 'Removed.');
       }
     }
 
-    updateKnowledgeStats(data.sources || [], data.totalChunks || 0);
+    updateKnowledgeStats(data.sources || []);
     await refreshKnowledgeAndSnapshots(false);
     const statusEl = sourceType === 'video' ? els.playlistStatus : els.uploadStatus;
-    setStatus(statusEl, `${thing[0].toUpperCase() + thing.slice(1)} removed from your sources.`, 'success');
+    setStatus(statusEl, `The ${thing} is removed.`, 'success');
   } catch (err) {
     const statusEl = sourceType === 'video' ? els.playlistStatus : els.uploadStatus;
     setStatus(statusEl, `Could not remove this ${thing}: ${err.message}`, 'error');
@@ -2272,7 +2004,7 @@ async function loadSources() {
     const data = await response.json();
     hydrateSourceLists(data.sources || []);
     reconcileRowsWithKnownSources(data.sources || []);
-    updateKnowledgeStats(data.sources || [], data.totalChunks || 0);
+    updateKnowledgeStats(data.sources || []);
   } catch (e) { /* ignore on startup */ }
 }
 

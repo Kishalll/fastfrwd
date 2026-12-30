@@ -3,326 +3,225 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FastFrwd | Learn Playlists Faster</title>
-  <meta name="description" content="Students waste hours watching full playlists. FastFrwd turns playlists and study files into source-grounded answers so you learn faster." />
+  <title>FastFrwd</title>
+  <meta name="description" content="Add your lecture videos or notes, ask anything, and see where every answer came from." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Andika:ital,wght@0,400;0,700;1,400&family=Kalam:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
-  <div id="app">
-    <!-- Background -->
-    <div class="bg-grid"></div>
-    <div class="bg-glow bg-glow-1"></div>
-    <div class="bg-glow bg-glow-2"></div>
-    <div class="bg-glow bg-glow-3"></div>
+  <header class="top">
+    <a class="brand" href="#chat">FastFrwd</a>
+    <nav aria-label="Main">
+      <a href="#chat">Chat</a>
+      <a href="#sources">Sources</a>
+      <a href="#past-chats">Past chats</a>
+      <a href="#settings">Settings</a>
+      <button type="button" id="new-chat" class="btn nav-new">New chat</button>
+    </nav>
+  </header>
 
-    <!-- API Key Modal -->
-    <div id="api-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="api-modal-title" aria-describedby="api-modal-desc" aria-hidden="true">
-      <div class="modal-card" tabindex="-1">
-        <button id="api-modal-close" class="btn-icon modal-close" aria-label="Close API key prompt">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-        <div class="modal-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="8" cy="15" r="4" />
-            <path d="M11 12l7-7" />
-            <path d="M15 5h4v4" />
-          </svg>
-        </div>
-        <h2 id="api-modal-title">Welcome to FastFrwd</h2>
-        <p id="api-modal-desc">Enter your NVIDIA API key to start. You can get a free key from <a href="https://build.nvidia.com" target="_blank" rel="noopener">build.nvidia.com</a></p>
-        <div class="input-group">
-          <input type="password" id="api-key-input" placeholder="nvapi-..." autocomplete="off" aria-label="NVIDIA API key" />
-          <button id="api-key-save" class="btn btn-primary">
-            <span>Connect</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-          </button>
-        </div>
-        <p class="modal-hint">Your key is validated and saved in the server .env file</p>
+  <!-- Chat -->
+  <main id="view-chat" class="view spread" tabindex="-1" hidden>
+    <aside class="leaf leaf-left side" aria-label="Your sources">
+      <div class="side-head">
+        <h2>Sources</h2>
+        <a class="btn btn-primary" href="#sources">Add</a>
+      </div>
+      <ul id="side-sources" class="side-sources"></ul>
+      <a id="see-all" class="see-all" href="#sources"></a>
+    </aside>
+    <div class="leaf leaf-right chat-page">
+      <div id="messages" class="messages" role="log" aria-label="Chat"></div>
+      <div class="entry ask">
+        <div class="margin"></div>
+        <div id="chat-slot"></div>
       </div>
     </div>
+  </main>
 
-    <!-- Resume Modal -->
-    <div id="resume-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-summary" aria-hidden="true">
-      <div class="modal-card" tabindex="-1">
-        <div class="modal-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 6v12l7-6-7-6Z" />
-            <path d="M14 7h2.5A3.5 3.5 0 0 1 20 10.5v0A3.5 3.5 0 0 1 16.5 14H14" />
-            <path d="M17 11l3 3-3 3" />
-          </svg>
-        </div>
-        <h2 id="resume-modal-title">Resume Interrupted Processing?</h2>
-        <p id="resume-modal-summary">We found interrupted items.</p>
-        <div class="input-group">
-          <button id="resume-later" class="btn btn-outline">Not Now</button>
-          <button id="resume-now" class="btn btn-primary">Resume Now</button>
-        </div>
-        <p class="modal-hint">Paused items never auto-run. You can retry each item manually later.</p>
-      </div>
+  <!-- Start, shown while a chat has no questions yet -->
+  <main id="view-start" class="view sheet start" tabindex="-1" hidden>
+    <div>
+      <h1 class="hand">What are you studying today?</h1>
+      <p class="lead">Add your videos or notes, then ask anything. Every answer shows where it came from.</p>
     </div>
-
-    <!-- Settings Modal -->
-    <div id="settings-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" aria-describedby="settings-modal-desc" aria-hidden="true">
-      <div class="modal-card settings-card" tabindex="-1">
-        <div class="settings-header">
-          <h2 id="settings-modal-title">Settings</h2>
-          <button id="settings-close" class="btn-icon" aria-label="Close settings">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-        <p id="settings-modal-desc">Manage API access and workspace data.</p>
-
-        <div class="settings-section">
-          <div class="settings-row">
-            <span class="settings-label">API Key</span>
-            <span id="settings-key-status" class="settings-value">Checking...</span>
-          </div>
-          <div class="input-group settings-key-group">
-            <input type="password" id="settings-api-key-input" placeholder="nvapi-..." autocomplete="off" aria-label="NVIDIA API key" />
-            <button id="settings-save-key" class="btn btn-primary">Save Key</button>
-          </div>
-          <div class="settings-actions">
-            <button id="settings-delete-key" class="btn btn-outline btn-sm">Delete Key</button>
-          </div>
-          <div id="settings-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-        </div>
-
-        <div class="settings-section">
-          <div class="settings-row">
-            <span class="settings-label">Workspace</span>
-            <span class="settings-value">Maintenance</span>
-          </div>
-          <div class="settings-actions">
-            <button id="settings-clear-sources" class="btn btn-outline btn-sm">Clear All Sources</button>
-          </div>
-        </div>
-
-        <div class="settings-footer">
-          <button id="settings-back-home" class="btn btn-primary">Back to Chat</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Confirmation Modal -->
-    <div id="confirm-modal" class="confirm-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" aria-hidden="true">
-      <div class="confirm-card" tabindex="-1">
-        <div class="confirm-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 8v5" />
-            <path d="M12 16.5h.01" />
-            <path d="M10.2 3.7 2.9 17a2.2 2.2 0 0 0 1.9 3.3h14.4a2.2 2.2 0 0 0 1.9-3.3L13.8 3.7a2.1 2.1 0 0 0-3.6 0Z" />
-          </svg>
-        </div>
-        <div class="confirm-copy">
-          <h2 id="confirm-title">Confirm action</h2>
-          <p id="confirm-message">This needs your confirmation.</p>
-          <p id="confirm-detail" class="confirm-detail hidden"></p>
-        </div>
-        <div class="confirm-actions">
-          <button id="confirm-cancel" class="btn btn-outline">Cancel</button>
-          <button id="confirm-alt" class="btn btn-outline" style="display:none"></button>
-          <button id="confirm-accept" class="btn btn-danger">Confirm</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Main Layout -->
-    <div class="layout" id="main-layout" style="display:none">
-      <!-- Sidebar -->
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-          <div class="logo">
-            <span class="logo-icon" aria-hidden="true">
-              <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect x="7" y="8" width="18" height="16" rx="2.1" stroke="currentColor" stroke-width="1.9"/>
-                <path d="M11.5 8V24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-                <path d="M14.5 13.5L19 16L14.5 18.5V13.5Z" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </span>
-            <span class="logo-text">FastFrwd</span>
-          </div>
-          <button class="btn-icon" id="sidebar-toggle" title="Toggle sidebar" aria-label="Collapse sidebar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
-          </button>
-        </div>
-
-        <div class="sidebar-content">
-          <!-- Tabs -->
-          <div class="sidebar-tabs" role="tablist" aria-label="Sources and chats">
-            <button class="tab active" id="tab-btn-playlist" role="tab" aria-selected="true" aria-controls="tab-playlist" tabindex="0" data-tab="playlist">Playlist</button>
-            <button class="tab" id="tab-btn-files" role="tab" aria-selected="false" aria-controls="tab-files" tabindex="-1" data-tab="files">Files</button>
-            <button class="tab" id="tab-btn-convert" role="tab" aria-selected="false" aria-controls="tab-convert" tabindex="-1" data-tab="convert">Convert</button>
-            <button class="tab" id="tab-btn-chats" role="tab" aria-selected="false" aria-controls="tab-chats" tabindex="-1" data-tab="chats">Chats</button>
-          </div>
-
-          <!-- Playlist Tab -->
-          <div class="tab-panel active" id="tab-playlist" role="tabpanel" aria-labelledby="tab-btn-playlist">
-            <div class="input-group">
-              <input type="text" id="playlist-url" placeholder="Paste a YouTube playlist URL (must include list=)..." aria-label="YouTube playlist URL" />
-              <button id="load-playlist" class="btn btn-primary btn-sm">
-                <span id="load-playlist-text">Load</span>
-                <div class="spinner" id="playlist-spinner" style="display:none"></div>
-              </button>
-              <button id="cancel-playlist" class="btn btn-outline btn-sm" style="display:none" title="Cancel playlist processing">Cancel</button>
-              <button id="retry-playlist" class="btn btn-outline btn-sm" style="display:none" title="Resume paused playlist videos">Retry</button>
+    <ol class="steps">
+      <li>
+        <span class="step-number" aria-hidden="true">1</span>
+        <div class="step">
+          <h2>Connect an AI</h2>
+          <p id="key-ready" hidden>NVIDIA is connected. You can change it in <a href="#settings">Settings</a>.</p>
+          <div id="key-missing">
+            <p>Get a free NVIDIA key at <a href="https://build.nvidia.com" target="_blank" rel="noopener">build.nvidia.com</a> and paste it here. You only do this once.</p>
+            <div class="field-row">
+              <input type="password" id="api-key-input" class="field" placeholder="nvapi-..." aria-label="NVIDIA key" autocomplete="off" />
+              <button type="button" id="api-key-save" class="btn btn-primary">Save key</button>
             </div>
-            <div id="playlist-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-            <div id="video-list" class="video-list"></div>
+            <p id="api-hint" class="small" role="status"></p>
           </div>
-
-          <!-- Files Tab -->
-          <div class="tab-panel" id="tab-files" role="tabpanel" aria-labelledby="tab-btn-files">
-            <div class="drop-zone" id="drop-zone">
-              <div class="drop-zone-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
-                  <path d="M14 3v5h5" />
-                  <path d="M12 12v5" />
-                  <path d="M9.5 14.5 12 12l2.5 2.5" />
-                </svg>
+        </div>
+      </li>
+      <li>
+        <span class="step-number" aria-hidden="true">2</span>
+        <div class="step">
+          <h2>Add your sources</h2>
+          <p id="sources-ready" hidden></p>
+          <div class="field-row">
+            <input type="url" id="start-playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
+            <button type="button" id="start-add-playlist" class="btn btn-primary">Add playlist</button>
+            <button type="button" id="start-upload" class="btn">Upload files</button>
+          </div>
+          <p class="small">Files can be PDF, Word, TXT or MD.</p>
+        </div>
+      </li>
+      <li>
+        <span class="step-number" aria-hidden="true">3</span>
+        <div class="step">
+          <h2>Ask your question</h2>
+          <div id="start-slot">
+            <form id="ask-form" class="ask-form">
+              <div class="ask-row">
+                <textarea id="chat-input" class="hand" rows="1" placeholder="Ask a question" aria-label="Your question"></textarea>
+                <button type="submit" id="send-btn" class="btn btn-ask">Ask</button>
               </div>
-              <p>Drag and drop files here</p>
-              <p class="drop-zone-hint">PDF, DOCX, TXT, MD, up to 30 files</p>
-              <input type="file" id="file-input" multiple accept=".pdf,.docx,.txt,.md" hidden />
-              <button class="btn btn-outline btn-sm" id="browse-files">Browse Files</button>
-            </div>
-            <div id="file-list" class="file-list"></div>
-            <div id="upload-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-          </div>
-
-          <!-- Convert Tab -->
-          <div class="tab-panel" id="tab-convert" role="tabpanel" aria-labelledby="tab-btn-convert">
-            <div class="convert-card">
-              <div class="convert-icon" aria-hidden="true">
-                <svg viewBox="0 0 64 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M8 7h14l5 5v13H8V7Z" />
-                  <path d="M22 7v5h5" />
-                  <path d="M13 21v-5" />
-                  <path d="M18 21v-8" />
-                  <path d="M23 21v-4" />
-                  <path d="M35 16h13" />
-                  <path d="m44 12 4 4-4 4" />
-                  <path d="M48 7h8v18H40V15" />
-                </svg>
+              <div class="options">
+                <div id="source-filter-row">
+                  <label for="source-filter">Ask about</label>
+                  <select id="source-filter" class="field"></select>
+                </div>
+                <div>
+                  <label for="engine">Answer with</label>
+                  <select id="engine" class="field"><option value="">NVIDIA</option></select>
+                </div>
+                <div>
+                  <label for="mode">Mode</label>
+                  <select id="mode" class="field">
+                    <option value="">Normal</option>
+                    <option value="code">Code</option>
+                    <option value="maths">Maths</option>
+                    <option value="theory">Theory</option>
+                  </select>
+                </div>
               </div>
-              <h3>Convert PPT to PDF</h3>
-              <p>PowerPoint files need to be converted to PDF before uploading. Use the free converter below:</p>
-              <a href="https://www.ilovepdf.com/powerpoint_to_pdf" target="_blank" rel="noopener" class="btn btn-primary" id="convert-link">
-                <span>Open iLovePDF Converter</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3"/></svg>
-              </a>
-              <p class="convert-hint">After converting, go to the Files tab to upload your PDF</p>
-            </div>
+              <p id="mode-hint" class="small"></p>
+            </form>
           </div>
-
-          <!-- Chats Tab -->
-          <div class="tab-panel" id="tab-chats" role="tabpanel" aria-labelledby="tab-btn-chats">
-            <div id="chats-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-            <ul id="chat-list" class="video-list chat-list"></ul>
-            <p id="chats-empty" class="chats-empty">No chats yet. Ask a question and it will be saved here.</p>
-          </div>
-
-          <!-- Knowledge Base Stats -->
-          <div class="kb-stats" id="kb-stats">
-            <div class="stat">
-              <span class="stat-label">Sources</span>
-              <span class="stat-value" id="stat-sources">0</span>
-            </div>
-            <div class="stat">
-              <span class="stat-label">Sections</span>
-              <span class="stat-value" id="stat-chunks">0</span>
-            </div>
+          <p>Or try one of these:</p>
+          <div id="starters" class="field-row">
+            <button type="button" class="btn" data-prompt="Teach me the 3 main ideas from my sources in plain language.">Teach me the 3 main ideas</button>
+            <button type="button" class="btn" data-prompt="Quiz me with 5 questions and explain each answer.">Quiz me with 5 questions</button>
+            <button type="button" class="btn" data-prompt="Create a 30 minute revision plan based on my sources.">Make a 30 minute revision plan</button>
           </div>
         </div>
-      </aside>
+      </li>
+    </ol>
+  </main>
 
-      <!-- Chat Area -->
-      <main class="chat-area">
-        <div class="chat-header">
-          <button class="btn-icon sidebar-open-btn" id="sidebar-open" style="display:none" aria-label="Open sidebar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
-          </button>
-          <div class="chat-title">
-            <h1>FastFrwd Workspace</h1>
-            <span class="chat-subtitle" id="chat-subtitle" role="status" aria-live="polite" aria-atomic="true">Skip long playlists. Load sources and ask your first question.</span>
-          </div>
-          <div class="chat-actions">
-            <button class="btn btn-ghost btn-sm" id="new-chat" aria-label="New Chat" title="Start a new chat. The old one stays in the Chats tab.">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-              <span>New Chat</span>
-            </button>
-            <button class="btn btn-ghost btn-sm" id="change-key" title="Update API key">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-              <span>Settings</span>
-            </button>
-          </div>
+  <!-- Sources -->
+  <main id="view-sources" class="view spread" tabindex="-1" hidden>
+    <section class="leaf leaf-left" aria-labelledby="videos-title">
+      <h1 id="videos-title">Videos</h1>
+      <div class="field-row">
+        <input type="url" id="playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
+        <button type="button" id="load-playlist" class="btn btn-primary">Add playlist</button>
+      </div>
+      <div class="loading-row">
+        <div id="playlist-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+        <button type="button" id="cancel-playlist" class="btn" hidden>Pause</button>
+        <button type="button" id="retry-playlist" class="btn" hidden>Continue loading</button>
+      </div>
+      <div id="playlist-progress" class="progress" aria-hidden="true" hidden></div>
+      <div class="list-head" aria-hidden="true"><span>Video</span><span>Length</span><span>Status</span></div>
+      <div id="video-list" class="source-list"></div>
+      <p id="videos-empty">No videos yet. Paste a playlist link above to add some.</p>
+    </section>
+    <section class="leaf leaf-right" aria-labelledby="files-title">
+      <h1 id="files-title">Files</h1>
+      <div class="drop-zone" id="drop-zone">
+        <div>
+          <p><strong>Drop files here</strong></p>
+          <p>PDF, Word, TXT or MD, up to 30 at once</p>
         </div>
+        <button type="button" class="btn btn-primary" id="browse-files">Upload files</button>
+        <input type="file" id="file-input" multiple accept=".pdf,.docx,.txt,.md" hidden />
+      </div>
+      <div id="upload-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="file-list" class="source-list"></div>
+      <p>Have a PowerPoint? <a href="https://www.ilovepdf.com/powerpoint_to_pdf" target="_blank" rel="noopener">Turn it into a PDF first</a></p>
+    </section>
+  </main>
 
-        <!-- Messages -->
-        <div class="messages-container" id="messages-container">
-          <div class="welcome-screen" id="welcome-screen">
-            <div class="welcome-icon" aria-hidden="true">
-              <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <rect x="7" y="8" width="18" height="16" rx="2.1" stroke="currentColor" stroke-width="1.9"/>
-                <path d="M11.5 8V24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-                <path d="M14.5 13.5L19 16L14.5 18.5V13.5Z" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </div>
-            <h2>Skip to Understanding</h2>
-            <p>Load a playlist or upload study files, then ask for explanations, quizzes, or a revision plan. Every answer stays source-grounded so you can verify what you learn.</p>
-            <div class="starter-prompts" aria-label="Starter prompts">
-              <button class="prompt-chip" type="button" data-prompt="Teach me the 3 core ideas from my sources in plain language.">Teach core ideas</button>
-              <button class="prompt-chip" type="button" data-prompt="Quiz me with 5 questions and explain each answer.">Quiz me</button>
-              <button class="prompt-chip" type="button" data-prompt="Create a 30-minute revision plan based on the loaded sources.">Build revision plan</button>
-            </div>
-          </div>
-          <div id="messages" class="messages"></div>
-        </div>
+  <!-- Past chats -->
+  <main id="view-past-chats" class="view" tabindex="-1" hidden>
+    <div class="view-head">
+      <h1>Past chats</h1>
+      <p>Saved on this computer only</p>
+    </div>
+    <div id="chats-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+    <ul id="chat-list" class="chat-cards"></ul>
+  </main>
 
-        <!-- Input Area -->
-        <div class="input-area">
-          <div class="source-filter" id="source-filter-row" style="display:none">
-            <label for="source-filter">Ask about</label>
-            <select id="source-filter"></select>
-          </div>
-          <div class="source-filter chat-options">
-            <div id="engine-row" style="display:none">
-              <label for="engine">Answer with</label>
-              <select id="engine"></select>
-            </div>
-            <div>
-              <label for="mode">Mode</label>
-              <select id="mode">
-                <option value="">Normal</option>
-                <option value="code">Code</option>
-                <option value="maths">Maths</option>
-                <option value="theory">Theory</option>
-              </select>
-            </div>
-          </div>
-          <div class="input-wrapper">
-            <textarea id="chat-input" placeholder="Ask a question about your loaded sources..." rows="1" aria-label="Chat message"></textarea>
-            <button id="send-btn" class="btn btn-send" title="Send message (Enter)" aria-label="Send message">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12H19"/><path d="M13 6L19 12L13 18"/></svg>
-              <span class="send-label">Send</span>
-            </button>
-          </div>
-          <p class="input-hint">Press <kbd>Enter</kbd> to send, <kbd>Shift+Enter</kbd> for new line</p>
+  <!-- Settings -->
+  <main id="view-settings" class="view settings" tabindex="-1" hidden>
+    <section class="slip settings-main" aria-labelledby="settings-title">
+      <h1 id="settings-title">Settings</h1>
+      <h2>AIs you can use</h2>
+      <p>These were found on your computer. Installed a new one? Restart FastFrwd to see it here.</p>
+      <ul id="ai-list" class="ai-list"></ul>
+    </section>
+    <div class="settings-side">
+      <div id="settings-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+      <section class="slip" aria-labelledby="key-title">
+        <h2 id="key-title">NVIDIA key</h2>
+        <p id="settings-key-status">Checking...</p>
+        <label for="settings-api-key-input">Change the key</label>
+        <input type="password" id="settings-api-key-input" class="field" placeholder="nvapi-..." autocomplete="off" />
+        <div class="field-row">
+          <button type="button" id="settings-save-key" class="btn btn-primary">Save key</button>
+          <button type="button" id="settings-delete-key" class="btn">Delete key</button>
         </div>
-      </main>
+      </section>
+      <section class="slip" aria-labelledby="clear-title">
+        <h2 id="clear-title">Remove all sources</h2>
+        <p id="clear-text"></p>
+        <button type="button" id="settings-clear-sources" class="btn btn-danger">Remove all sources</button>
+      </section>
+    </div>
+  </main>
 
-      <!-- Source Panel (slide-out) -->
-      <div class="source-panel" id="source-panel" aria-labelledby="source-panel-title">
-        <div class="source-panel-header">
-          <h3 id="source-panel-title">Sources Used</h3>
-          <button class="btn-icon" id="close-sources" aria-label="Close sources panel">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-        <div id="source-list" class="source-list"></div>
+  <!-- Pop-ups -->
+  <dialog id="proof" class="slip proof" aria-labelledby="proof-title">
+    <h2 id="proof-title">Where this came from</h2>
+    <p id="proof-source"></p>
+    <p id="proof-text"></p>
+    <div class="field-row">
+      <a id="proof-link" class="btn btn-primary" target="_blank" rel="noopener"></a>
+      <button type="button" id="proof-close" class="btn">Close</button>
+    </div>
+  </dialog>
+
+  <div id="resume-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-summary" aria-hidden="true">
+    <div class="slip modal-card" tabindex="-1">
+      <h2 id="resume-modal-title"></h2>
+      <p id="resume-modal-summary">Loading was paused. Continue now?</p>
+      <div class="field-row">
+        <button type="button" id="resume-now" class="btn btn-primary">Continue loading</button>
+        <button type="button" id="resume-later" class="btn">Later</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" aria-hidden="true">
+    <div class="slip confirm-card" tabindex="-1">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-detail"></p>
+      <p id="confirm-message"></p>
+      <div class="field-row">
+        <button type="button" id="confirm-accept" class="btn btn-danger">Confirm</button>
+        <button type="button" id="confirm-alt" class="btn" style="display:none"></button>
+        <button type="button" id="confirm-cancel" class="btn">Cancel</button>
       </div>
     </div>
   </div>

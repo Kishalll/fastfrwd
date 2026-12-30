@@ -151,7 +151,7 @@ export async function getVideoTranscript(videoId) {
   return {
     success: false,
     text: '',
-    error: 'yt-dlp could not extract subtitles for this video.',
+    error: 'This video has no captions, so there is nothing to read.',
   };
 }
 

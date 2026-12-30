@@ -8,6 +8,7 @@ import { DATA_DIR } from './dataDir.js';
 
 const DIR = join(DATA_DIR, 'chats');
 const TITLE_LENGTH = 100;
+const PREVIEW_LENGTH = 140;
 
 const chats = new Map(); // id -> { id, createdAt, updatedAt, mode, messages }
 
@@ -52,12 +53,26 @@ export function addExchange(id, question, reply, sources, mode) {
   }
 }
 
+// The start of an answer without its markdown and [S1] tags
+function toPreview(answer) {
+  return answer
+    .replace(/```[^]*?(```|$)/g, ' ')
+    .replace(/\s*\[S\d[^\]]*\]/g, '')
+    .replace(/^\s*(#+|[-*>]|\d+\.)\s+/gm, '')
+    .replace(/[*`_#|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, PREVIEW_LENGTH);
+}
+
 /**
  * All chats for the list, last used first
  */
 export function listChats() {
   return [...chats.values()]
-    .map(({ id, updatedAt, messages }) => ({ id, updatedAt, title: messages[0].content.slice(0, TITLE_LENGTH) }))
+    .map(({ id, updatedAt, mode, messages }) => ({
+      id, updatedAt, mode, title: messages[0].content.slice(0, TITLE_LENGTH), preview: toPreview(messages[1].content),
+    }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
