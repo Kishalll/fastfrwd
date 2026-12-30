@@ -9,7 +9,7 @@ import path from 'path';
 import fs from 'fs';
 import { parseFile, getSupportedExtensions } from '../services/fileParser.js';
 import { chunkText } from '../services/chunker.js';
-import { generateEmbeddings } from '../services/localModels.js';
+import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
 import { DATA_DIR } from '../services/dataDir.js';
 
@@ -189,8 +189,7 @@ async function processFileItem(item, run) {
   }
 
   setItemStatus(item, 'embedding', `Embedding ${chunks.length} chunks...`);
-  const texts = chunks.map(c => c.text);
-  const embeddings = await generateEmbeddings(texts);
+  const embeddings = await embedChunks(chunks);
   if (run !== uploadState.run) return null;
 
   vectorStore.addSource(sourceId, {

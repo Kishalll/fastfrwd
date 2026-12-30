@@ -17,7 +17,7 @@ process.env.FASTFRWD_DATA_DIR = dataDir; // set before the store loads, so real 
 
 const { getVideoTranscript } = await import('../services/youtube.js');
 const { chunkText } = await import('../services/chunker.js');
-const { generateEmbeddings } = await import('../services/localModels.js');
+const { embedChunks } = await import('../services/indexer.js');
 const { default: store } = await import('../services/vectorStore.js');
 const { findPassages, toSearchQuestion, addExchange, getConversation } = await import('../services/ragEngine.js');
 const { default: chatRoutes } = await import('../routes/chat.js');
@@ -49,8 +49,9 @@ async function buildIndex() {
   const transcripts = await Promise.all(library.map(captionsFor));
   for (const [i, { id, title }] of library.entries()) {
     const sourceId = `video_${id}`;
-    const chunks = chunkText(transcripts[i].text, { sourceId, sourceType: 'video', sourceName: title, videoId: id });
-    store.addSource(sourceId, { type: 'video', name: title }, chunks, await generateEmbeddings(chunks.map((c) => c.text)));
+    const { text, segments } = transcripts[i];
+    const chunks = chunkText(text, { sourceId, sourceType: 'video', sourceName: title, videoId: id }, segments);
+    store.addSource(sourceId, { type: 'video', name: title }, chunks, await embedChunks(chunks));
   }
 }
 
@@ -141,6 +142,9 @@ const result = {
 };
 fs.mkdirSync(join(here, 'results'), { recursive: true });
 fs.writeFileSync(resultPath(name), `${JSON.stringify(result, null, 2)}\n`);
+
+// Full answers stay in the ignored data folder, for reading and checking by hand
+if (!searchOnly) fs.writeFileSync(join(dataDir, `answers-${name}.json`), JSON.stringify(answers, null, 2));
 
 const before = compareWith && readJson(resultPath(compareWith));
 console.table(Object.fromEntries(Object.entries(result.scores).map(([key, value]) => [

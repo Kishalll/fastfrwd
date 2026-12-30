@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import { getPlaylistVideos, getVideoTranscript } from '../services/youtube.js';
 import { chunkText } from '../services/chunker.js';
-import { generateEmbeddings } from '../services/localModels.js';
+import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
 import { syncUploadItemOnSourceRemoval, clearUploadState } from './upload.js';
 import { clearAllConversations } from '../services/ragEngine.js';
@@ -164,7 +164,7 @@ async function processVideoItem(item, run) {
     sourceName: item.title,
     videoId: item.videoId,
     duration: item.duration,
-  });
+  }, transcript.segments);
 
   if (chunks.length === 0) {
     setItemStatus(item.videoId, 'failed', 'Transcript was empty after processing');
@@ -172,8 +172,7 @@ async function processVideoItem(item, run) {
   }
 
   setItemStatus(item.videoId, 'embedding', `Embedding ${chunks.length} chunks...`);
-  const texts = chunks.map(c => c.text);
-  const embeddings = await generateEmbeddings(texts);
+  const embeddings = await embedChunks(chunks);
   if (run !== playlistState.run) return null;
 
   vectorStore.addSource(sourceId, {

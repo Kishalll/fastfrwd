@@ -75,3 +75,9 @@ test('every search step is timed', async () => {
   const { timings } = await processMessage('s6', 'explain pointers', 'key');
   assert.deepEqual(Object.keys(timings), ['rewrite', 'embed', 'semantic', 'bm25', 'merge', 'rerank']);
 });
+
+test('the reranker reads the title, the prompt keeps the plain text', async () => {
+  await processMessage('s7', 'explain pointers', 'key');
+  assert.ok(fake.reranked.includes('pointers\npointers hold an address'));
+  assert.match(context(), /"pointers"\]\npointers hold an address/);
+});

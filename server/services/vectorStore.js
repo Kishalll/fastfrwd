@@ -8,6 +8,9 @@ import { join } from 'path';
 import { EMBEDDING_MODEL } from './localModels.js';
 import { DATA_DIR } from './dataDir.js';
 
+// Raise this when chunks or the embedded text change, old and new ones do not compare well
+const INDEX_VERSION = 2;
+
 export class VectorStore {
   constructor(dir) {
     this.dir = dir;
@@ -28,6 +31,7 @@ export class VectorStore {
         const saved = JSON.parse(fs.readFileSync(join(this.dir, name), 'utf-8'));
         // Embeddings from different models cannot be compared
         if (saved.model !== EMBEDDING_MODEL) throw new Error(`made with ${saved.model}`);
+        if (saved.version !== INDEX_VERSION) throw new Error('made by an older version, load it again');
         this.register(saved);
       } catch (err) {
         console.warn(`Skipped saved source ${name}: ${err.message}`);
@@ -56,6 +60,7 @@ export class VectorStore {
   addSource(sourceId, sourceInfo, chunks, embeddings) {
     const source = {
       model: EMBEDDING_MODEL,
+      version: INDEX_VERSION,
       id: sourceId,
       info: sourceInfo,
       chunks: chunks.map((chunk, i) => ({ ...chunk, embedding: embeddings[i] })),

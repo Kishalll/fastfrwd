@@ -6,6 +6,7 @@
 import { chatStream, chatComplete } from './nvidia.js';
 import { embedQuery, rerank } from './localModels.js';
 import { bm25Search, mergeRankings } from './search.js';
+import { withTitle } from './indexer.js';
 import vectorStore from './vectorStore.js';
 
 const SEARCH_DEPTH = 30; // results taken from each search before merging
@@ -97,7 +98,7 @@ export async function findPassages(question, lap = () => {}) {
   lap('merge');
 
   try {
-    const scores = await rerank(question, candidates.map(c => c.text));
+    const scores = await rerank(question, candidates.map(withTitle));
     const best = Math.max(...scores);
     return candidates
       .map((c, i) => ({ ...c, score: scores[i] }))

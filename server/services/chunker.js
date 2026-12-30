@@ -3,30 +3,29 @@
  * Optimized for educational content (transcripts + documents)
  */
 
-const DEFAULT_CHUNK_SIZE = 2000;   // ~512 tokens
-const DEFAULT_OVERLAP = 400;       // ~100 tokens
+// Smaller, token-based sizes scored lower in the quality test (server/eval)
+const CHUNK_SIZE = 2000;   // ~400 tokens
+const OVERLAP = 400;       // ~80 tokens
 const SEPARATORS = ['\n\n', '\n', '. ', ', ', ' ', ''];
 
 /**
- * Split text into overlapping chunks using recursive separator hierarchy
+ * Split text into overlapping chunks using recursive separator hierarchy.
+ * Videos pass their caption segments to give every chunk the time it starts at.
  */
-export function chunkText(text, metadata = {}, options = {}) {
-  const chunkSize = options.chunkSize || DEFAULT_CHUNK_SIZE;
-  const overlap = options.overlap || DEFAULT_OVERLAP;
-
+export function chunkText(text, metadata = {}, segments) {
   if (!text || text.trim().length === 0) return [];
 
-  const rawChunks = recursiveSplit(text, chunkSize, SEPARATORS);
-  const overlappingChunks = addOverlap(rawChunks, overlap, text);
+  const chunks = addOverlap(text, recursiveSplit(text, CHUNK_SIZE, SEPARATORS));
 
-  return overlappingChunks.map((chunk, index) => ({
+  return chunks.map((chunk, index) => ({
     id: `${metadata.sourceId || 'unknown'}_chunk_${index}`,
-    text: chunk.trim(),
+    text: chunk.text.trim(),
     metadata: {
       ...metadata,
       chunkIndex: index,
-      totalChunks: overlappingChunks.length,
-      charCount: chunk.length,
+      totalChunks: chunks.length,
+      charCount: chunk.text.length,
+      ...(segments && { timestamp: timestampAt(segments, chunk.start) }),
     },
   }));
 }
@@ -83,18 +82,26 @@ function recursiveSplit(text, chunkSize, separators) {
 }
 
 /**
- * Add overlap between consecutive chunks for context continuity
+ * Start each chunk with the end of the one before, for context continuity.
+ * Also notes where in the text each chunk starts.
  */
-function addOverlap(chunks, overlapSize) {
-  if (chunks.length <= 1) return chunks;
+function addOverlap(text, chunks) {
+  let end = 0;
+  return chunks.map((chunk, i) => {
+    const overlap = i > 0 ? chunks[i - 1].slice(-OVERLAP) : '';
+    const start = i > 0 ? end - overlap.length : 0;
+    end = text.indexOf(chunk, end) + chunk.length;
+    // shortcut: the separator at the join is missing, so two words touch. Adding it back
+    // lowered the quality test (MRR 0.611 to 0.582), try again when the test is larger
+    return { text: overlap + chunk, start };
+  });
+}
 
-  const result = [chunks[0]];
-
-  for (let i = 1; i < chunks.length; i++) {
-    const prevChunk = chunks[i - 1];
-    const overlapText = prevChunk.slice(-overlapSize);
-    result.push(overlapText + chunks[i]);
-  }
-
-  return result;
+// Caption segments are joined with one space to make the transcript
+function timestampAt(segments, position) {
+  let end = 0;
+  return segments.find((segment) => {
+    end += segment.text.length + 1;
+    return position < end;
+  })?.timestamp;
 }

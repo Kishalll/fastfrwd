@@ -218,5 +218,375 @@
     "id": 15,
     "type": "off-topic",
     "question": "whats the difference between dijkstra and bellman ford"
+  },
+  {
+    "id": 16,
+    "type": "specific",
+    "question": "how do you stop it from jumping past the lowest point",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "6:50",
+        "quote": "helps you from overshooting"
+      }
+    ]
+  },
+  {
+    "id": 17,
+    "type": "specific",
+    "question": "why cant a neuron just be on or off like a real brain cell",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "10:09",
+        "quote": "artificial neurons have continuously ranging activations"
+      }
+    ]
+  },
+  {
+    "id": 18,
+    "type": "specific",
+    "question": "what does the digit network do if you show it random static",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "15:23",
+        "quote": "confidently gives you some nonsense answer"
+      }
+    ]
+  },
+  {
+    "id": 19,
+    "type": "broad",
+    "question": "explain gradient descent to me from start to finish",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "5:54",
+        "quote": "figure out which direction you should step"
+      },
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "8:22",
+        "quote": "then take a small step downhill"
+      },
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "10:20",
+        "quote": "some multiple of the negative gradient"
+      }
+    ]
+  },
+  {
+    "id": 20,
+    "type": "follow-up",
+    "after": 18,
+    "question": "ok but how good is it on normal digits then?",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "13:22",
+        "quote": "classifying about 96% of the new images"
+      }
+    ],
+    "searchAs": "How accurate is the network on normal, clean digit images?"
+  },
+  {
+    "id": 21,
+    "type": "specific",
+    "question": "how come chatbots forget what we said in a really long chat",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "20:18",
+        "quote": "losing the thread of conversation"
+      }
+    ]
+  },
+  {
+    "id": 22,
+    "type": "specific",
+    "question": "how can you get queen from king just by adding and subtracting",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "15:18",
+        "quote": "adding this woman minus man direction"
+      }
+    ]
+  },
+  {
+    "id": 23,
+    "type": "specific",
+    "question": "whats the difference between the weights and the data going through the model",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "12:12",
+        "quote": "The weights are the actual brains"
+      }
+    ]
+  },
+  {
+    "id": 24,
+    "type": "broad",
+    "question": "give me the big picture of what a transformer does to my text",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "3:19",
+        "quote": "the input is broken up into a bunch of little pieces"
+      },
+      {
+        "video": "wjZofJX0v4M",
+        "time": "3:58",
+        "quote": "known as an attention block"
+      },
+      {
+        "video": "wjZofJX0v4M",
+        "time": "4:35",
+        "quote": "multi-layer perceptron or maybe a feed-forward layer"
+      },
+      {
+        "video": "wjZofJX0v4M",
+        "time": "5:24",
+        "quote": "baked into the very last vector"
+      }
+    ]
+  },
+  {
+    "id": 25,
+    "type": "follow-up",
+    "after": 21,
+    "question": "how big was that limit for gpt3?",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "19:54",
+        "quote": "trained with a context size of 2048"
+      }
+    ],
+    "searchAs": "How big was that limit for GPT-3?"
+  },
+  {
+    "id": 26,
+    "type": "specific",
+    "question": "why arent later words allowed to affect earlier ones",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "11:52",
+        "quote": "they could kind of give away the answer"
+      }
+    ]
+  },
+  {
+    "id": 27,
+    "type": "specific",
+    "question": "how does it know if mole means the animal or the skin thing",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "2:42",
+        "quote": "a well-trained attention block calculates what you need to add"
+      }
+    ]
+  },
+  {
+    "id": 28,
+    "type": "specific",
+    "question": "why do they put minus infinity in there and not just zeros",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "12:08",
+        "quote": "the columns wouldn't add up to one anymore"
+      }
+    ]
+  },
+  {
+    "id": 29,
+    "type": "broad",
+    "question": "explain queries keys and values in simple words",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "6:32",
+        "quote": "which we call the query for this word"
+      },
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "7:59",
+        "quote": "think of the keys as potentially answering the queries"
+      },
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "13:47",
+        "quote": "what we call the value matrix"
+      }
+    ]
+  },
+  {
+    "id": 30,
+    "type": "follow-up",
+    "after": 26,
+    "question": "do translation models do that too?",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "19:10",
+        "quote": "there would typically be no masking"
+      }
+    ],
+    "searchAs": "Do translation models do that too?"
+  },
+  {
+    "id": 31,
+    "type": "specific",
+    "question": "in dfs how does it keep track of which nodes its already been to",
+    "moments": [
+      {
+        "video": "T90KYy7MHY4",
+        "time": "1:36",
+        "quote": "having one array that is a mark array"
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "type": "specific",
+    "question": "in the dfs example what happens at node 5 when theres nowhere new to go",
+    "moments": [
+      {
+        "video": "T90KYy7MHY4",
+        "time": "5:43",
+        "quote": "it will backtrack to DFS 6"
+      }
+    ]
+  },
+  {
+    "id": 33,
+    "type": "specific",
+    "question": "what order does dfs end up visiting the nodes in",
+    "moments": [
+      {
+        "video": "T90KYy7MHY4",
+        "time": "8:15",
+        "quote": "the sequence will be 1 2 3 6 5"
+      }
+    ]
+  },
+  {
+    "id": 34,
+    "type": "broad",
+    "question": "go through the dfs example step by step",
+    "moments": [
+      {
+        "video": "T90KYy7MHY4",
+        "time": "2:39",
+        "quote": "at first I shall go for DFS 1"
+      },
+      {
+        "video": "T90KYy7MHY4",
+        "time": "4:03",
+        "quote": "it will call to DFS 3"
+      },
+      {
+        "video": "T90KYy7MHY4",
+        "time": "5:47",
+        "quote": "it will backtrack to DFS 3"
+      },
+      {
+        "video": "T90KYy7MHY4",
+        "time": "7:45",
+        "quote": "algorithm will terminate"
+      }
+    ]
+  },
+  {
+    "id": 35,
+    "type": "follow-up",
+    "after": 33,
+    "question": "how would they ask that in an exam?",
+    "moments": [
+      {
+        "video": "T90KYy7MHY4",
+        "time": "7:57",
+        "quote": "tell us the sequence in which nodes"
+      }
+    ],
+    "searchAs": "How would an exam question ask for the order in which DFS visits the nodes?"
+  },
+  {
+    "id": 36,
+    "type": "specific",
+    "question": "in warshalls what does a 1 in the final matrix actually tell me",
+    "moments": [
+      {
+        "video": "rFODvtAU684",
+        "time": "0:21",
+        "quote": "it indicates that from that very row"
+      }
+    ]
+  },
+  {
+    "id": 37,
+    "type": "specific",
+    "question": "how do i fill in the first path matrix from the adjacency matrix",
+    "moments": [
+      {
+        "video": "rFODvtAU684",
+        "time": "2:00",
+        "quote": "then the path matrix will be containing 0"
+      }
+    ]
+  },
+  {
+    "id": 38,
+    "type": "specific",
+    "question": "if i already found a path between two nodes should i keep looking for another",
+    "moments": [
+      {
+        "video": "rFODvtAU684",
+        "time": "5:11",
+        "quote": "parallel path or not"
+      }
+    ]
+  },
+  {
+    "id": 39,
+    "type": "broad",
+    "question": "how does warshalls algorithm work overall",
+    "moments": [
+      {
+        "video": "rFODvtAU684",
+        "time": "1:20",
+        "quote": "finds the boolean path matrix"
+      },
+      {
+        "video": "rFODvtAU684",
+        "time": "2:31",
+        "quote": "so initially it will be formed"
+      },
+      {
+        "video": "rFODvtAU684",
+        "time": "4:25",
+        "quote": "so 0 or 1 and 1"
+      }
+    ]
+  },
+  {
+    "id": 40,
+    "type": "follow-up",
+    "after": 36,
+    "question": "what if theres no direct edge, like from 3 to 4?",
+    "moments": [
+      {
+        "video": "rFODvtAU684",
+        "time": "4:44",
+        "quote": "it's possible to move from 3 to 4"
+      }
+    ],
+    "searchAs": "What does a `1` in the final matrix mean if there is no direct edge between the nodes, such as from node 3 to node 4?"
   }
 ]

@@ -1,0 +1,110 @@
+{
+  "chunks": 99,
+  "scores": {
+    "top1": 0.474,
+    "top3": 0.737,
+    "sent": 0.868,
+    "mrr": 0.611,
+    "wrongVideos": 1.763,
+    "broadMoments": "22/28",
+    "offTopicBadges": 5
+  },
+  "ranks": {
+    "1": 3,
+    "2": null,
+    "3": 3,
+    "4": null,
+    "5": 1,
+    "6": 6,
+    "7": 1,
+    "8": 1,
+    "9": 1,
+    "10": 2,
+    "11": 3,
+    "12": 2,
+    "13": 3,
+    "16": 1,
+    "17": null,
+    "18": 2,
+    "19": 1,
+    "20": null,
+    "21": 1,
+    "22": 1,
+    "23": 1,
+    "24": 4,
+    "25": null,
+    "26": 1,
+    "27": 1,
+    "28": 1,
+    "29": 2,
+    "30": 1,
+    "31": 4,
+    "32": 1,
+    "33": 3,
+    "34": 1,
+    "35": 1,
+    "36": 1,
+    "37": 2,
+    "38": 7,
+    "39": 1,
+    "40": 4
+  },
+  "timings": {
+    "rewrite": {
+      "median": 0,
+      "slowest": 1014
+    },
+    "embed": {
+      "median": 10,
+      "slowest": 14
+    },
+    "semantic": {
+      "median": 0,
+      "slowest": 1
+    },
+    "bm25": {
+      "median": 18,
+      "slowest": 42
+    },
+    "merge": {
+      "median": 0,
+      "slowest": 0
+    },
+    "rerank": {
+      "median": 1245,
+      "slowest": 1325
+    },
+    "firstWord": {
+      "median": 1793,
+      "slowest": 3579
+    },
+    "total": {
+      "median": 4196,
+      "slowest": 7673
+    }
+  },
+  "offTopic": [
+    {
+      "id": 14,
+      "badges": [
+        "How might LLMs store facts | Deep Learning Chapter 7",
+        "Attention in transformers, step-by-step | Deep Learning Chapter 6",
+        "Backpropagation, intuitively | Deep Learning Chapter 3",
+        "Transformers, the tech behind LLMs | Deep Learning Chapter 5",
+        "Gradient descent, how neural networks learn | Deep Learning Chapter 2",
+        "Large Language Models explained briefly",
+        "But what is a neural network? | Deep learning chapter 1"
+      ],
+      "answer": "I don't have any information about banana bread recipes in my knowledge base — I'm specialized in teaching concepts about neural networks, deep learning, and large language models based on the video series from 3Blue1Brown.\n\n**What I can help you with instead:**\n- How neural networks learn (gradient descent, backpropagation)\n- How transformers and attention mechanisms work\n- How LLMs store and pro"
+    },
+    {
+      "id": 15,
+      "badges": [
+        "Ford Fulkerson algorithm for Maximum Flow Problem Example",
+        "Transformers, the tech behind LLMs | Deep Learning Chapter 5",
+        "Depth First Search Algorithm on Undirected Graph Example"
+      ],
+      "answer": "Based on the knowledge base I have access to, **I don't have any content covering Dijkstra's algorithm or Bellman-Ford algorithm**. The videos in my knowledge base focus on:\n\n1. **Ford-Fulkerson algorithm** for Maximum Flow Problem\n2. **Depth First Search (DFS)** on Undirected Graphs  \n3. **Transformers/Word Embeddings** in Deep Learning\n\n---\n\n### What I *can* tell you from the knowledge base:\n\nTh"
+    }
+  ]
+}

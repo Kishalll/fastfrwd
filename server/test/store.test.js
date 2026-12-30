@@ -44,6 +44,15 @@ test('clearing deletes everything on disk', () => {
   assert.equal(new VectorStore(dir).size, 1);
 });
 
+test('sources saved by an older version are skipped', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  add(new VectorStore(dir), 'video_a', [1, 0]);
+  const path = join(dir, 'video_a.json');
+  const { version, ...old } = JSON.parse(fs.readFileSync(path, 'utf-8'));
+  fs.writeFileSync(path, JSON.stringify(old));
+  assert.equal(new VectorStore(dir).size, 0);
+});
+
 test('damaged files and files from another model are skipped', (t) => {
   t.mock.method(console, 'warn', () => {});
   const store = new VectorStore(dir);
