@@ -83,6 +83,22 @@ function toPublicItem(item) {
   };
 }
 
+// notes.pdf becomes notes (2).pdf when that name is taken
+function uniqueName(filename, taken) {
+  const { name, ext } = path.parse(filename);
+  let unique = filename;
+  for (let n = 2; taken.has(unique); n++) unique = `${name} (${n})${ext}`;
+  return unique;
+}
+
+function removeReplaced(item) {
+  for (const sourceId of item.replaces) {
+    vectorStore.removeSource(sourceId);
+    uploadState.items = uploadState.items.filter(other => other.sourceId !== sourceId);
+  }
+  item.replaces = [];
+}
+
 function cleanupStoredFile(item) {
   if (!item.storedPath) return;
   try {
@@ -199,6 +215,7 @@ async function processFileItem(item, run) {
     chunkCount: chunks.length,
     charCount: parsed.charCount,
   }, chunks, embeddings);
+  removeReplaced(item); // only now, so a failed upload never costs the old version
 
   setItemStatus(item, 'done', `✅ ${chunks.length} chunks indexed`, {
     chunkCount: chunks.length,
@@ -241,7 +258,8 @@ async function processSpecificItems(items, disconnectedRef = { value: false }) {
 
 /**
  * POST /api/upload/files
- * Upload and process only newly uploaded files
+ * Upload and process only newly uploaded files.
+ * A name that is taken gets a number, unless the name is listed in the `replace` field.
  */
 router.post('/files', (req, res, next) => {
   upload.array('files', 30)(req, res, function (err) {
@@ -254,13 +272,23 @@ router.post('/files', (req, res, next) => {
   if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files uploaded' });
   if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
 
+  const replaceNames = [].concat(req.body.replace || []);
+
   // The ID comes from the content, so the same file always maps to the same source
   const created = new Map();
   for (const file of req.files) {
     const sourceId = `file_${createHash('sha256').update(fs.readFileSync(file.path)).digest('hex')}`;
+    const filename = Buffer.from(file.originalname, 'latin1').toString('utf8'); // multer reads names as latin1
+    const others = vectorStore.getSources().filter(s => s.type === 'file' && s.id !== sourceId);
+    const replaces = replaceNames.includes(filename) ? others.filter(s => s.name === filename).map(s => s.id) : [];
+    const taken = new Set([
+      ...others.filter(s => !replaces.includes(s.id)).map(s => s.name),
+      ...[...created.values()].map(item => item.filename),
+    ]);
     const item = {
       id: makeId(),
-      filename: file.originalname,
+      filename: uniqueName(filename, taken),
+      replaces,
       storedPath: file.path,
       sourceId,
       status: 'pending',
@@ -291,6 +319,7 @@ router.post('/files', (req, res, next) => {
   uploadState.items.filter(isReplaced).forEach(cleanupStoredFile);
   uploadState.items = [...created.values(), ...uploadState.items.filter(item => !isReplaced(item))];
   uploadState.updatedAt = nowIso();
+  [...created.values()].filter(item => item.status === 'done').forEach(removeReplaced);
 
   const disconnected = { value: false };
   res.on('close', () => {

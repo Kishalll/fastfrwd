@@ -124,6 +124,7 @@
         </div>
         <div class="confirm-actions">
           <button id="confirm-cancel" class="btn btn-outline">Cancel</button>
+          <button id="confirm-alt" class="btn btn-outline" style="display:none"></button>
           <button id="confirm-accept" class="btn btn-danger">Confirm</button>
         </div>
       </div>
@@ -276,6 +277,10 @@
 
         <!-- Input Area -->
         <div class="input-area">
+          <div class="source-filter" id="source-filter-row" style="display:none">
+            <label for="source-filter">Ask about</label>
+            <select id="source-filter"></select>
+          </div>
           <div class="input-wrapper">
             <textarea id="chat-input" placeholder="Ask a question about your loaded sources..." rows="1" aria-label="Chat message"></textarea>
             <button id="send-btn" class="btn btn-send" title="Send message (Enter)" aria-label="Send message">

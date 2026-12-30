@@ -21,6 +21,7 @@ const state = {
   cancelPlaylistInFlight: false,
   playlistAbortController: null,
   sidebarOpen: true,
+  sources: [],
   playlistSnapshot: null,
   uploadSnapshot: null,
   modal: {
@@ -60,6 +61,9 @@ const els = {
   confirmDetail: $('#confirm-detail'),
   confirmCancel: $('#confirm-cancel'),
   confirmAccept: $('#confirm-accept'),
+  confirmAlt: $('#confirm-alt'),
+  sourceFilterRow: $('#source-filter-row'),
+  sourceFilter: $('#source-filter'),
   settingsClose: $('#settings-close'),
   settingsBackHome: $('#settings-back-home'),
   settingsApiKeyInput: $('#settings-api-key-input'),
@@ -275,11 +279,13 @@ function deactivateModal(modalEl, options = {}) {
   }
 }
 
+// Resolves to true, false, or 'alt' when the optional third button is used
 function showConfirmDialog({
   title,
   message,
   detail = '',
   confirmText = 'Confirm',
+  altText = '',
   tone = 'danger',
 } = {}) {
   if (!els.confirmModal) return Promise.resolve(false);
@@ -295,6 +301,8 @@ function showConfirmDialog({
   els.confirmTitle.textContent = title || 'Confirm action';
   els.confirmMessage.textContent = message || 'This needs your confirmation.';
   els.confirmAccept.textContent = confirmText;
+  els.confirmAlt.textContent = altText;
+  els.confirmAlt.style.display = altText ? '' : 'none';
   els.confirmAccept.classList.toggle('btn-danger', tone === 'danger');
   els.confirmAccept.classList.toggle('btn-primary', tone !== 'danger');
 
@@ -333,7 +341,7 @@ function closeConfirmDialog(result) {
     restoreTarget.focus();
   }
 
-  if (resolve) resolve(Boolean(result));
+  if (resolve) resolve(result);
 }
 
 function handleConfirmKeydown(event) {
@@ -489,6 +497,7 @@ function setupEventListeners() {
   if (els.settingsClearSources) els.settingsClearSources.addEventListener('click', clearAllSourcesFromSettings);
   if (els.confirmCancel) els.confirmCancel.addEventListener('click', () => closeConfirmDialog(false));
   if (els.confirmAccept) els.confirmAccept.addEventListener('click', () => closeConfirmDialog(true));
+  els.confirmAlt.addEventListener('click', () => closeConfirmDialog('alt'));
   if (els.settingsClearChat) {
     els.settingsClearChat.addEventListener('click', async () => {
       await clearChat();
@@ -1342,9 +1351,33 @@ function handleFileSelect(e) {
   e.target.value = '';
 }
 
-async function uploadFiles(files) {
-  if (files.length === 0) return;
+// Ask what to do with each file whose name is already in the library
+async function resolveNameClashes(files) {
+  const names = new Set(state.sources.filter((s) => s.type === 'file').map((s) => s.name));
+  const chosen = [];
+  const replace = [];
+
+  for (const file of files) {
+    const choice = !names.has(file.name) ? 'alt' : await showConfirmDialog({
+      title: 'You already have this file',
+      message: `"${file.name}" is already in your sources.`,
+      detail: 'Replace removes the old version once the new one is ready.',
+      confirmText: 'Replace',
+      altText: 'Keep both',
+    });
+    if (!choice) continue;
+    chosen.push(file);
+    if (choice === true) replace.push(file.name);
+  }
+  return { chosen, replace };
+}
+
+async function uploadFiles(selected) {
+  if (selected.length === 0) return;
   if (!requireApiKey('Add API key in Settings before uploading files.', els.uploadStatus)) return;
+
+  const { chosen: files, replace } = await resolveNameClashes(selected);
+  if (files.length === 0) return;
 
   // Show file items as pending
   files.forEach(f => addFileItem(f.name, 'pending'));
@@ -1352,6 +1385,7 @@ async function uploadFiles(files) {
 
   const formData = new FormData();
   formData.append('apiKey', state.apiKey);
+  replace.forEach(name => formData.append('replace', name));
   files.forEach(f => formData.append('files', f));
 
   try {
@@ -1478,12 +1512,12 @@ async function sendMessage() {
     const response = await fetch('/api/chat/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey }),
+      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey, sourceId: els.sourceFilter.value }),
     });
 
     if (!response.ok) {
-      const text = await response.text();
-      throw new Error(text || `Chat request failed (${response.status})`);
+      const { error } = await response.json().catch(() => ({}));
+      throw new Error(error || `Chat request failed (${response.status})`);
     }
     if (!response.body) {
       throw new Error('Streaming response was empty');
@@ -1697,7 +1731,8 @@ function addSourceBadges(msgEl, sources) {
     badge.type = 'button';
     badge.className = 'source-badge';
     const tags = (s.numbers || []).map((n) => `[S${n}]`).join(' ');
-    badge.textContent = `${tags} ${s.source || `Source ${i + 1}`} (${s.similarity}%)`.trim();
+    const match = s.similarity === null ? '' : ` (${s.similarity}%)`;
+    badge.textContent = `${tags} ${s.source || `Source ${i + 1}`}${match}`.trim();
     badge.setAttribute('aria-label', `View source ${s.source || `Source ${i + 1}`}`);
     badge.setAttribute('aria-controls', 'source-panel');
     badge.setAttribute('aria-expanded', 'false');
@@ -1723,7 +1758,7 @@ function showSources(sources, triggerEl) {
 
     const scoreEl = document.createElement('span');
     scoreEl.className = 'source-card-score';
-    scoreEl.textContent = `${s.similarity}% match`;
+    scoreEl.textContent = s.similarity === null ? 'Keyword match' : `${s.similarity}% match`;
 
     const textEl = document.createElement('div');
     textEl.className = 'source-card-text';
@@ -1849,7 +1884,20 @@ function setStatus(container, message, type = '') {
   container.appendChild(messageEl);
 }
 
+// Offer a choice only when there is one, and keep the current pick if it still exists
+function updateSourceFilter() {
+  const picked = els.sourceFilter.value;
+  els.sourceFilter.replaceChildren(
+    new Option('All sources', ''),
+    ...state.sources.map((s) => new Option(s.name || s.id, s.id)),
+  );
+  els.sourceFilter.value = state.sources.some((s) => s.id === picked) ? picked : '';
+  els.sourceFilterRow.style.display = state.sources.length > 1 ? '' : 'none';
+}
+
 function updateKnowledgeStats(sources, totalChunks) {
+  state.sources = sources;
+  updateSourceFilter();
   els.statSources.textContent = sources.length;
   els.statChunks.textContent = totalChunks;
 

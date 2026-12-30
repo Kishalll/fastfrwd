@@ -100,3 +100,22 @@ test('old citations are not repeated to the model, their numbers no longer match
   await processMessage('s8', 'and loops?', 'key');
   assert.ok(prompt.some((m) => m.content === 'They hold an address.'));
 });
+
+test('a chosen source is the only one searched', async () => {
+  assert.deepEqual(names(await processMessage('s9', 'explain loops', 'key', 'pointers')), ['pointers']);
+  assert.match(context(), /only wants to ask about "pointers"/);
+});
+
+test('keyword search takes over when the search model fails', async () => {
+  fake.embedQueryFails = true;
+  fake.rerankFails = true;
+  const { passages } = await processMessage('s10', 'explain loops', 'key');
+  assert.deepEqual(passages.map((p) => p.metadata.sourceName), ['loops']);
+  assert.equal(citedSources('Yes [S1].', passages)[0].similarity, null);
+});
+
+test('a broad request still gets passages when the search model fails', async () => {
+  fake.embedQueryFails = true;
+  fake.rerankFails = true;
+  assert.equal((await processMessage('s11', 'quiz me', 'key')).passages.length, 3);
+});

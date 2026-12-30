@@ -46,8 +46,10 @@ const indexed = async () => (await get('/playlist/sources')).sources.map((s) => 
 const statuses = async () => Object.fromEntries(
   ((await get('/playlist/pending')).pending?.items || []).map((i) => [i.videoId, i.status]),
 );
-const upload = (...files) => {
+const upload = (...files) => uploadReplacing([], ...files);
+const uploadReplacing = (replace, ...files) => {
   const form = new FormData();
+  for (const name of replace) form.append('replace', name);
   for (const [name, text] of files) form.append('files', new Blob([text]), name);
   return fetch(`${base}/upload/files`, { method: 'POST', body: form });
 };
@@ -141,4 +143,43 @@ test('indexed videos are saved to disk, and clearing deletes them', async () => 
   assert.deepEqual(fs.readdirSync(folder).sort(), ['video_a.json', 'video_b.json', 'video_c.json']);
   await clear();
   assert.deepEqual(fs.existsSync(folder) ? fs.readdirSync(folder) : [], []);
+});
+
+test('a changed file with the same name is kept under a new name', async () => {
+  await upload(['notes.txt', 'version one']);
+  await upload(['notes.txt', 'version two']);
+  await upload(['notes.txt', 'version three']);
+  assert.deepEqual(await indexed(), ['notes (2).txt', 'notes (3).txt', 'notes.txt']);
+});
+
+test('replacing removes the old version once the new one is indexed', async () => {
+  await upload(['notes.txt', 'version one'], ['other.txt', 'other']);
+  const { results } = await (await uploadReplacing(['notes.txt'], ['notes.txt', 'version two'])).json();
+  const { sources } = await get('/playlist/sources');
+  assert.deepEqual(sources.map((s) => s.name).sort(), ['notes.txt', 'other.txt']);
+  assert.ok(sources.some((s) => s.id === results[0].sourceId));
+  assert.equal((await get('/upload/pending')).pending.items.filter((i) => i.filename === 'notes.txt').length, 1);
+});
+
+test('a failed replacement keeps the old version, and a retry finishes it', async () => {
+  const old = (await (await upload(['notes.txt', 'version one'])).json()).results[0].sourceId;
+  fake.failsOn = 'version two';
+  const { results } = await (await uploadReplacing(['notes.txt'], ['notes.txt', 'version two'])).json();
+  const ids = async () => (await get('/playlist/sources')).sources.map((s) => s.id);
+  assert.equal(results[0].status, 'failed');
+  assert.deepEqual(await ids(), [old]);
+  fake.failsOn = null;
+  await post(`/upload/retry/${results[0].id}`);
+  assert.deepEqual(await ids(), [results[0].sourceId]);
+});
+
+test('replacing a file with an identical copy keeps it', async () => {
+  await upload(['notes.txt', 'same text']);
+  await uploadReplacing(['notes.txt'], ['notes.txt', 'same text']);
+  assert.deepEqual(await indexed(), ['notes.txt']);
+});
+
+test('file names in other alphabets stay readable', async () => {
+  await upload(['குறிப்பு é.txt', 'text']);
+  assert.deepEqual(await indexed(), ['குறிப்பு é.txt']);
 });

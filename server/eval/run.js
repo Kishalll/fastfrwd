@@ -57,7 +57,7 @@ async function buildIndex() {
 
 // Ask through the real chat route, so badges and timings are what a user gets
 let chatUrl;
-async function ask(sessionId, message) {
+async function ask(sessionId, message, retries = 3) {
   const res = await fetch(chatUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -66,7 +66,12 @@ async function ask(sessionId, message) {
   });
   const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, type, data]) => [type, JSON.parse(data)]);
   const last = (type) => events.findLast(([t]) => t === type)?.[1];
-  if (last('error')) throw new Error(last('error').message);
+  if (last('error')) {
+    // A full run can hit NVIDIA's rate limit, one slow answer beats starting over
+    if (retries === 0 || !last('error').message.includes('(429)')) throw new Error(last('error').message);
+    await new Promise((resolve) => { setTimeout(resolve, 20000); });
+    return ask(sessionId, message, retries - 1);
+  }
   return {
     answer: events.filter(([t]) => t === 'token').map(([, d]) => d.token).join(''),
     badges: last('sources').map((s) => s.source),

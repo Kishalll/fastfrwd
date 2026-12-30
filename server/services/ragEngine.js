@@ -90,17 +90,36 @@ export async function toSearchQuestion(history, userMessage, apiKey) {
 }
 
 /**
- * Find the passages that best match a question
+ * Search by meaning and by keyword. Without the search model, keywords have to do.
  */
-export async function findPassages(question, lap = () => {}) {
-  const embedding = await embedQuery(question);
-  lap('embed');
-  const bySimilarity = vectorStore.search(embedding, vectorStore.size);
-  lap('semantic');
+async function findCandidates(question, lap, sourceId) {
+  let bySimilarity;
+  try {
+    const embedding = await embedQuery(question);
+    lap('embed');
+    bySimilarity = vectorStore.search(embedding, vectorStore.size, sourceId);
+    lap('semantic');
+  } catch (err) {
+    console.warn(`Searching by keyword only: ${err.message}`);
+    const chunks = vectorStore.list(sourceId);
+    const byKeyword = bm25Search(chunks, question, RERANK_COUNT);
+    lap('bm25');
+    // "quiz me" matches no keyword but still needs something to work with
+    return byKeyword.length > 0 ? byKeyword : chunks.slice(0, RERANK_COUNT);
+  }
+
   const byKeyword = bm25Search(bySimilarity, question, SEARCH_DEPTH);
   lap('bm25');
   const candidates = mergeRankings([bySimilarity.slice(0, SEARCH_DEPTH), byKeyword], RERANK_COUNT);
   lap('merge');
+  return candidates;
+}
+
+/**
+ * Find the passages that best match a question, in all sources or in one
+ */
+export async function findPassages(question, lap = () => {}, sourceId) {
+  const candidates = await findCandidates(question, lap, sourceId);
 
   try {
     const scores = await rerank(question, candidates.map(withTitle));
@@ -121,10 +140,10 @@ export async function findPassages(question, lap = () => {}) {
 const sourceLabel = (type, name) => `${type === 'video' ? 'Video' : 'File'} "${name}"`;
 
 /**
- * Process a user message through the RAG pipeline
+ * Process a user message through the RAG pipeline. Pass a sourceId to search only that source.
  * Returns a readable stream of the AI response
  */
-export async function processMessage(sessionId, userMessage, apiKey) {
+export async function processMessage(sessionId, userMessage, apiKey, sourceId) {
   const conversation = getConversation(sessionId);
 
   // 1. Retrieve relevant context from vector store
@@ -137,7 +156,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   if (vectorStore.size > 0) {
     const question = await toSearchQuestion(conversation.messages, userMessage, apiKey);
     lap('rewrite');
-    passages = await findPassages(question, lap);
+    passages = await findPassages(question, lap, sourceId);
 
     contextText = passages.map((p, i) => `[S${i + 1}] ${sourceLabel(p.metadata.sourceType, p.metadata.sourceName)}\n${p.text}`).join('\n\n---\n\n');
 
@@ -165,6 +184,11 @@ export async function processMessage(sessionId, userMessage, apiKey) {
       role: 'system',
       content: 'NOTE: No knowledge base has been loaded yet. The student has not uploaded any videos or files. Let them know they should load a playlist or upload files first, but still try to help with general knowledge if possible.',
     });
+  }
+
+  if (sourceId) {
+    const { name } = vectorStore.getSources().find(s => s.id === sourceId);
+    messages.push({ role: 'system', content: `The student only wants to ask about "${name}".` });
   }
 
   // Add conversation history (last 20 messages for context)
@@ -200,10 +224,11 @@ export function citedSources(answer, passages) {
     if (!passage) continue;
 
     const { sourceId, sourceName, sourceType } = passage.metadata;
-    const similarity = Math.round(passage.similarity * 100);
-    const source = sources.get(sourceId) || { sourceId, source: sourceName, type: sourceType, numbers: [], similarity: 0 };
+    // Unknown when only keyword search was available
+    const similarity = passage.similarity === undefined ? null : Math.round(passage.similarity * 100);
+    const source = sources.get(sourceId) || { sourceId, source: sourceName, type: sourceType, numbers: [], similarity: null };
     source.numbers.push(number);
-    if (similarity > source.similarity) {
+    if (!source.text || similarity > source.similarity) {
       source.similarity = similarity;
       source.text = passage.text.substring(0, 200) + '...';
     }

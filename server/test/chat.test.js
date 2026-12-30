@@ -118,3 +118,13 @@ test('a finished reply reports how long each step took', async () => {
   assert.equal(typeof timings.firstWord, 'number');
   assert.ok(timings.total >= timings.firstWord);
 });
+
+test('asking about a source that is gone gives a clear error', async () => {
+  const res = await realFetch(`${base}/message`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'gone', message: 'hi', apiKey: 'test', sourceId: 'video_gone' }),
+  });
+  assert.equal(res.status, 404);
+  assert.match((await res.json()).error, /no longer loaded/);
+});

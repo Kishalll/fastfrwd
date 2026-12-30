@@ -3,6 +3,7 @@
  */
 
 import { Router } from 'express';
+import vectorStore from '../services/vectorStore.js';
 import { processMessage, citedSources, addExchange, getConversation, clearConversation, getConversationStats } from '../services/ragEngine.js';
 
 const router = Router();
@@ -10,14 +11,18 @@ const router = Router();
 /**
  * POST /api/chat/message
  * Send a message and receive a streaming response
- * Body: { message, sessionId, apiKey }
+ * Body: { message, sessionId, apiKey, sourceId? }
  */
 router.post('/message', async (req, res) => {
-  const { message, sessionId, apiKey } = req.body;
+  const { message, sessionId, apiKey, sourceId } = req.body;
 
   if (!message) return res.status(400).json({ error: 'Message is required' });
   if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
   if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
+
+  if (sourceId && !vectorStore.hasSource(sourceId)) {
+    return res.status(404).json({ error: 'That source is no longer loaded. Pick another one or ask all sources.' });
+  }
 
   // Set up SSE for streaming
   res.setHeader('Content-Type', 'text/event-stream');
@@ -29,7 +34,7 @@ router.post('/message', async (req, res) => {
   const elapsed = () => Math.round(performance.now() - startedAt);
 
   try {
-    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey);
+    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey, sourceId);
 
     // Stream the LLM response
     let fullResponse = '';

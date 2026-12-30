@@ -897,6 +897,18 @@ input::placeholder { color: var(--text-muted); }
 .send-label {
   line-height: 1;
 }
+.source-filter {
+  display: flex; align-items: center; gap: var(--space-sm);
+  max-width: 860px; margin: 0 auto var(--space-sm);
+  font-size: var(--text-label); color: var(--text-muted);
+}
+.source-filter label { flex: none; }
+.source-filter select {
+  min-width: 0; max-width: 100%; padding: 6px var(--space-md);
+  background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font: inherit; text-overflow: ellipsis; color-scheme: dark;
+}
+.source-filter select:focus-visible { box-shadow: var(--focus-ring); }
 .input-hint {
   text-align: center; font-size: var(--text-label); color: var(--text-muted); margin-top: var(--space-sm);
   max-width: 860px; margin-left: auto; margin-right: auto;

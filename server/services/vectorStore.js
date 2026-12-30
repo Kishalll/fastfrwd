@@ -76,23 +76,21 @@ export class VectorStore {
   }
 
   /**
+   * All chunks, or only those of one source
+   */
+  list(sourceId) {
+    return Array.from(this.store, ([id, chunk]) => ({ id, ...chunk }))
+      .filter((chunk) => !sourceId || chunk.metadata.sourceId === sourceId);
+  }
+
+  /**
    * Search for the top-K most similar chunks to a query embedding
    */
-  search(queryEmbedding, topK = 8) {
-    const scores = [];
-
-    for (const [id, entry] of this.store) {
-      const similarity = cosineSimilarity(queryEmbedding, entry.embedding);
-      scores.push({
-        id,
-        text: entry.text,
-        metadata: entry.metadata,
-        similarity,
-      });
-    }
-
-    scores.sort((a, b) => b.similarity - a.similarity);
-    return scores.slice(0, topK);
+  search(queryEmbedding, topK = 8, sourceId) {
+    return this.list(sourceId)
+      .map(({ embedding, ...chunk }) => ({ ...chunk, similarity: cosineSimilarity(queryEmbedding, embedding) }))
+      .sort((a, b) => b.similarity - a.similarity)
+      .slice(0, topK);
   }
 
   /**
