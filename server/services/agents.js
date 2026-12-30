@@ -64,12 +64,45 @@ agents.codex = {
       'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use'].flatMap(feature => ['--disable', feature]),
     '-c', 'mcp_servers.fastfrwd.default_tools_approval_mode="approve"',
   ],
-  ask: askCodex,
+  ask: askOnce,
+  questionArgs: (model, url) => ['--model', model, '-c', `mcp_servers.fastfrwd.url=${JSON.stringify(url)}`, '-'],
+  readEvent: ({ type, item, error }) => {
+    // Earlier messages are notes to itself, the last one is the answer
+    if (type === 'item.completed' && item.type === 'agent_message') return { lastMessage: item.text };
+    if (type === 'turn.failed') return { failure: error.message };
+  },
   modelArgs: ['debug', 'models'],
   readModels: (output) => JSON.parse(output).models.filter(m => m.visibility === 'list').map(m => m.slug),
   allowedModel: /^gpt-[\w.-]+$/,
   login: 'codex login',
   silenceMs: 120000,
+};
+
+// Runs the user's own unmodified Claude Code with their own login, which Anthropic's rules ask for:
+// https://code.claude.com/docs/en/legal-and-compliance
+agents.claude = {
+  name: 'Claude Code',
+  command: 'claude',
+  args: [
+    '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--effort', 'low',
+    // Nothing personal, nothing saved
+    '--restricted', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
+    '--system-prompt', 'You are a tutor. Follow the rules in the message.',
+    // No built-in tools, only the library search
+    '--tools', '', '--strict-mcp-config', '--allowedTools', 'mcp__fastfrwd__search_library', '--permission-prompts', 'none',
+  ],
+  ask: askOnce,
+  questionArgs: (model, url) => ['--model', model, '--mcp-config', JSON.stringify({ mcpServers: { fastfrwd: { type: 'http', url } } })],
+  readEvent: ({ type, event, is_error: isError, result }) => {
+    if (event?.content_block?.type === 'text') return { text: '\n\n' }; // a new paragraph after a search
+    if (event?.delta?.type === 'text_delta') return { text: event.delta.text };
+    if (type === 'result' && isError) return { failure: result || 'something went wrong. Try again.' };
+  },
+  modelArgs: ['--version'], // it cannot list its models
+  readModels: () => ['haiku', 'sonnet', 'opus'],
+  allowedModel: /^(haiku|sonnet|opus)$/, // not fable, which can bill extra credits without asking
+  login: 'claude auth login',
+  silenceMs: 90000,
 };
 
 agents.antigravity = {
@@ -258,13 +291,15 @@ export async function* askAgent({ id, model }, messages, library) {
 }
 
 /**
- * Codex runs once per question and exits. It hands over its answer in one go.
+ * Tools that run once per question, print their events as JSON lines and exit
  */
-async function* askCodex({ id, model, prompt, libraryUrl }) {
+async function* askOnce({ id, model, prompt, libraryUrl }) {
   const agent = agents[id];
-  const child = start(id, [...agent.args, '--model', model, '-c', `mcp_servers.fastfrwd.url=${JSON.stringify(libraryUrl)}`, '-']);
+  const child = start(id, [...agent.args, ...agent.questionArgs(model, libraryUrl)]);
   const closed = new Promise((resolve) => { child.on('close', resolve); });
-  let answer = '';
+  let answered = false;
+  let lastMessage;
+  let failure;
   let problem = 'stopped unexpectedly. Try again.';
   child.on('error', () => { problem = 'could not be started. Is it installed?'; });
   const silence = setTimeout(() => {
@@ -272,25 +307,34 @@ async function* askCodex({ id, model, prompt, libraryUrl }) {
     child.kill();
   }, agent.silenceMs);
 
-  child.stdin.end(prompt);
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    silence.refresh();
-    let event;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      return; // log output
+  try {
+    child.stdin.end(prompt);
+    for await (const line of createInterface({ input: child.stdout })) {
+      silence.refresh();
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        continue; // log output
+      }
+      const found = agent.readEvent(event) || {};
+      lastMessage = found.lastMessage || lastMessage;
+      failure = found.failure || failure;
+      if (found.text && (answered || found.text.trim())) {
+        answered = true;
+        yield found.text;
+      }
     }
-    // Earlier messages are notes to itself, the last one is the answer
-    if (event.type === 'item.completed' && event.item.type === 'agent_message') answer = event.item.text;
-    if (event.type === 'turn.failed') problem = event.error.message;
-  });
+    await closed;
+  } finally {
+    clearTimeout(silence);
+    child.kill(); // also when nobody waits for the answer any more
+  }
 
-  await closed;
-  clearTimeout(silence);
-  if (answer) yield answer;
-  else if (/\b401\b|log ?in|unauthorized/i.test(problem)) throw new Error(`${agent.name} needs a login. Run "${agent.login}" in a terminal.`);
-  else throw new Error(/^(stopped|could|did)/.test(problem) ? `${agent.name} ${problem}` : `${agent.name}: ${problem}`);
+  if (lastMessage) yield lastMessage;
+  else if (/\b401\b|log ?in|unauthorized/i.test(failure)) throw new Error(`${agent.name} needs a login. Run "${agent.login}" in a terminal.`);
+  else if (failure) throw new Error(`${agent.name}: ${failure}`);
+  else if (!answered) throw new Error(`${agent.name} ${problem}`);
 }
 
 /**

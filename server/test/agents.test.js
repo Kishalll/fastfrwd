@@ -27,6 +27,9 @@ before(async () => {
   agents.antigravity.command = process.execPath;
   agents.antigravity.args = agents.opencode.args;
   agents.antigravity.silenceMs = 700;
+  agents.claude.command = process.execPath;
+  agents.claude.args = [fileURLToPath(new URL('./fake-claude.js', import.meta.url)), ...agents.claude.args];
+  agents.claude.silenceMs = 700;
   process.env.NVIDIA_API_KEY = 'secret';
   globalThis.fetch = (url, options) => {
     assert.ok(!String(url).includes('nvidia.com'), 'NVIDIA must not be called');
@@ -163,13 +166,32 @@ test('Antigravity warnings stay out of the answer', async () => {
   assert.match((await askAntigravity('broken pointers')).error, /Antigravity: Agent execution terminated/);
 });
 
+const askClaude = (message, model = 'haiku') => ask(message, { engine: `claude:${model}` });
+
+test('Claude Code answers in the chat and can search again', async () => {
+  assert.deepEqual(await askClaude('explain pointers'), { answer: 'Hello from haiku [S1]', sources: ['pointers'], error: undefined });
+  const { answer, sources } = await askClaude('dig into pointers');
+  assert.equal(answer, 'One moment.\n\nFound [S2]');
+  assert.deepEqual(sources, ['loops']);
+});
+
+test('Claude Code gets the library search and no other tool', async () => {
+  assert.deepEqual(JSON.parse((await askClaude('is it locked')).answer), ['', 'mcp__fastfrwd__search_library', true, true]);
+});
+
+test('Claude Code problems give an error, and Fable is not offered', async () => {
+  assert.match((await askClaude('hit the limit')).error, /Claude Code: You've hit your weekly limit/);
+  assert.match((await askClaude('please hang')).error, /Claude Code did not answer/);
+  assert.equal(parseEngine('claude:fable'), null); // can bill extra credits without asking
+});
+
 test('closing stops every tool, also in the middle of an answer', async () => {
-  const answer = askCodex('please hang');
+  const answers = [askCodex('please hang'), askClaude('please hang')];
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   const children = [...runningAgents];
-  assert.equal(children.length, 3);
+  assert.equal(children.length, 4);
   stopAgents();
-  await answer;
+  await Promise.all(answers);
   await new Promise((resolve) => { setTimeout(resolve, 200); });
   assert.ok(children.every((child) => child.exitCode !== null || child.signalCode !== null));
   assert.equal(runningAgents.size, 0);
