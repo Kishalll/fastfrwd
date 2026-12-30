@@ -7,7 +7,7 @@ import express from 'express';
 
 const { default: chatRoutes } = await import('../routes/chat.js');
 const { default: mcpRoutes } = await import('../routes/mcp.js');
-const { agents, parseEngine, stopAgents } = await import('../services/agents.js');
+const { agents, parseEngine, runningAgents, stopAgents } = await import('../services/agents.js');
 const { default: store } = await import('../services/vectorStore.js');
 
 const realFetch = globalThis.fetch;
@@ -19,6 +19,10 @@ before(async () => {
   agents.opencode.command = process.execPath;
   agents.opencode.args = [fileURLToPath(new URL('./fake-agent.js', import.meta.url))];
   agents.opencode.silenceMs = 700;
+  agents.codex.command = process.execPath;
+  agents.codex.args = [fileURLToPath(new URL('./fake-codex.js', import.meta.url))];
+  agents.codex.silenceMs = 700;
+  process.env.NVIDIA_API_KEY = 'secret';
   globalThis.fetch = (url, options) => {
     assert.ok(!String(url).includes('nvidia.com'), 'NVIDIA must not be called');
     return realFetch(url, options);
@@ -103,4 +107,41 @@ test('the library is only open while a question is being answered', async () => 
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   });
   assert.equal(res.status, 404);
+});
+
+const askCodex = (message) => ask(message, { engine: 'codex:gpt-test' });
+
+test('Codex answers in the chat', async () => {
+  assert.deepEqual(await askCodex('explain pointers'), { answer: 'Hello from gpt-test [S1]', sources: ['pointers'], error: undefined });
+});
+
+test('Codex can search again, and only its final message is shown', async () => {
+  const { answer, sources } = await askCodex('dig into pointers');
+  assert.equal(answer, 'Found [S2]');
+  assert.deepEqual(sources, ['loops']);
+});
+
+test('Codex problems give an error and leave nothing running', async () => {
+  assert.match((await askCodex('hit the limit')).error, /Codex: You've hit your usage limit/);
+  assert.match((await askCodex('please hang')).error, /Codex did not answer/);
+  agents.codex.command = 'no-such-program';
+  assert.match((await askCodex('hello')).error, /Codex could not be started/);
+  agents.codex.command = process.execPath;
+  assert.equal(runningAgents.size, 1); // only OpenCode, which stays ready
+});
+
+test('the NVIDIA key is not handed to other tools', async () => {
+  assert.equal((await askCodex('tell me the key')).answer, 'key hidden');
+});
+
+test('closing stops every tool, also in the middle of an answer', async () => {
+  const answer = askCodex('please hang');
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const children = [...runningAgents];
+  assert.equal(children.length, 2);
+  stopAgents();
+  await answer;
+  await new Promise((resolve) => { setTimeout(resolve, 200); });
+  assert.ok(children.every((child) => child.exitCode !== null || child.signalCode !== null));
+  assert.equal(runningAgents.size, 0);
 });

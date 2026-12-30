@@ -1564,6 +1564,8 @@ async function sendMessage() {
     const RENDER_INTERVAL_MS = 120;
     const msgEl = appendMessage('assistant', '');
     const contentEl = msgEl.querySelector('.message-text');
+    // AI tools can take a while, the first words replace the dots
+    contentEl.innerHTML = '<div class="typing-indicator"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div>';
 
     function renderResponse() {
       if (!fullResponse) return;
@@ -1672,6 +1674,8 @@ async function sendMessage() {
     // Final render to ensure all content is displayed
     scheduleRender(true);
     renderFinalMarkdown();
+
+    if (!fullResponse && !streamError) contentEl.textContent = 'No answer came back. Please try again.';
 
     if (streamError && !fullResponse) {
       msgEl.remove();

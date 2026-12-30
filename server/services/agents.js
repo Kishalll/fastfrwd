@@ -1,6 +1,6 @@
 /**
  * AI tools installed on this computer, used to write answers with the user's own login.
- * They run in the background and are spoken to over ACP, the Agent Client Protocol.
+ * They run in the background and can search the library, but do nothing else.
  */
 
 import { spawn, execFile } from 'child_process';
@@ -11,14 +11,16 @@ import { join } from 'path';
 import fs from 'fs';
 import { DATA_DIR } from './dataDir.js';
 
-// Adding a tool: how to start it over ACP, how to list its models,
+// Adding a tool: how to start it, how to list its models, which ones are allowed,
 // and settings that let it use nothing but the library search
 export const agents = {
   opencode: {
     name: 'OpenCode',
     command: 'opencode',
     args: ['acp'],
+    ask: askOverAcp,
     modelArgs: ['models', '--standalone'], // the shared background server does not see our settings
+    readModels: (output) => output.split('\n').map(line => line.trim()),
     allowedModel: /^opencode\/\S*free\S*$/, // free models from OpenCode itself, nothing that can cost money
     login: 'opencode auth login',
     silenceMs: 90000,
@@ -49,9 +51,31 @@ export const agents = {
   },
 };
 
+agents.codex = {
+  name: 'Codex',
+  command: 'codex',
+  args: [
+    'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--effort', 'low',
+    // Nothing personal
+    '--ignore-user-config', '--ignore-rules', '--no-read-memories', '-c', 'project_doc_max_bytes=0',
+    // No files, commands, web or helpers. Read-only is the safety net below that.
+    '--sandbox', 'read-only', '--web-search', 'disabled', '--no-subagents',
+    ...['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks', 'image_generation', 'view_image',
+      'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use'].flatMap(feature => ['--disable', feature]),
+    '-c', 'mcp_servers.fastfrwd.default_tools_approval_mode="approve"',
+  ],
+  ask: askCodex,
+  modelArgs: ['debug', 'models'],
+  readModels: (output) => JSON.parse(output).models.filter(m => m.visibility === 'list').map(m => m.slug),
+  allowedModel: /^gpt-[\w.-]+$/,
+  login: 'codex login',
+  silenceMs: 120000,
+};
+
 // Library access for the question being answered: secret -> { passages, sourceId }
 export const openLibraries = new Map();
 const connections = new Map();
+export const runningAgents = new Set(); // every process we started
 
 const folder = (id) => join(DATA_DIR, 'agents', id);
 
@@ -66,11 +90,22 @@ export function parseEngine(engine) {
 function prepare(id) {
   const agent = agents[id];
   const work = join(folder(id), 'work'); // stays empty, so there is nothing to read
-  const configPath = join(folder(id), agent.configPath);
   fs.mkdirSync(work, { recursive: true });
-  fs.mkdirSync(join(configPath, '..'), { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify(agent.config, null, 2));
-  return { cwd: work, env: { ...process.env, ...agent.env(folder(id)) } };
+  if (agent.config) {
+    const configPath = join(folder(id), agent.configPath);
+    fs.mkdirSync(join(configPath, '..'), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify(agent.config, null, 2));
+  }
+  const { NVIDIA_API_KEY, ...env } = process.env; // not theirs to use
+  return { cwd: work, env: { ...env, ...agent.env?.(folder(id)) } };
+}
+
+function start(id, args) {
+  const child = spawn(agents[id].command, args, { ...prepare(id), stdio: ['pipe', 'pipe', 'ignore'] });
+  runningAgents.add(child);
+  child.on('close', () => runningAgents.delete(child));
+  child.stdin.on('error', () => {}); // reported by the exit
+  return child;
 }
 
 /**
@@ -80,7 +115,7 @@ export async function listAgents() {
   const found = await Promise.all(Object.entries(agents).map(async ([id, agent]) => {
     try {
       const { stdout } = await promisify(execFile)(agent.command, agent.modelArgs, { ...prepare(id), timeout: 20000 });
-      return { id, name: agent.name, models: stdout.split('\n').map(line => line.trim()).filter(line => agent.allowedModel.test(line)) };
+      return { id, name: agent.name, models: agent.readModels(stdout).filter(model => agent.allowedModel.test(model)) };
     } catch {
       return null; // not installed
     }
@@ -92,8 +127,7 @@ function connect(id) {
   if (connections.has(id)) return connections.get(id);
 
   const agent = agents[id];
-  const options = prepare(id);
-  const child = spawn(agent.command, agent.args, { ...options, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = start(id, agent.args);
   const waiting = new Map(); // request id -> { resolve, reject }
   const listeners = new Map(); // session id -> called on every sign of life
   let nextId = 0;
@@ -109,7 +143,6 @@ function connect(id) {
 
   child.on('error', () => close(`${agent.name} could not be started. Is it installed?`));
   child.on('exit', () => close(`${agent.name} stopped unexpectedly. Try again.`));
-  child.stdin.on('error', () => {}); // reported by exit
 
   createInterface({ input: child.stdout }).on('line', (line) => {
     let message;
@@ -137,7 +170,7 @@ function connect(id) {
   });
 
   const connection = {
-    cwd: options.cwd,
+    cwd: join(folder(id), 'work'),
     listeners,
     close,
     request: (method, params) => new Promise((resolve, reject) => {
@@ -168,7 +201,7 @@ function toPrompt(messages) {
   const history = chat.slice(0, -1).map(m => `${m.role === 'user' ? 'Student' : 'You'}: ${m.content}`).join('\n\n');
   return [
     text(messages.filter(m => m.role === 'system')),
-    'If the passages above do not cover the question, call the search_library tool with a full question to find more. Tag what you take from its passages in the same way. Every other tool is blocked, so do not try to use one: no files, no commands, no web. Do not mention tools or searching, only write the answer.',
+    'If the passages above do not cover the question, call the search_library tool with a full question to find more. Tag what you take from its passages in the same way. Every other tool is blocked, so do not try to use one: no files, no commands, no web. Do not mention tools or searching, only write the answer. Write maths and arrows as plain text, the chat cannot show LaTeX.',
     history && `CHAT SO FAR:\n\n${history}`,
     `QUESTION:\n${chat.at(-1).content}`,
   ].filter(Boolean).join('\n\n---\n\n');
@@ -179,9 +212,58 @@ function toPrompt(messages) {
  * Passages it finds with the search tool are added to library.passages.
  */
 export async function* askAgent({ id, model }, messages, library) {
+  const secret = randomUUID();
+  openLibraries.set(secret, library);
+  try {
+    const libraryUrl = `http://127.0.0.1:${process.env.PORT || 3001}/mcp/${secret}`;
+    yield* agents[id].ask({ id, model, prompt: toPrompt(messages), libraryUrl });
+  } finally {
+    openLibraries.delete(secret);
+  }
+}
+
+/**
+ * Codex runs once per question and exits. It hands over its answer in one go.
+ */
+async function* askCodex({ id, model, prompt, libraryUrl }) {
+  const agent = agents[id];
+  const child = start(id, [...agent.args, '--model', model, '-c', `mcp_servers.fastfrwd.url=${JSON.stringify(libraryUrl)}`, '-']);
+  const closed = new Promise((resolve) => { child.on('close', resolve); });
+  let answer = '';
+  let problem = 'stopped unexpectedly. Try again.';
+  child.on('error', () => { problem = 'could not be started. Is it installed?'; });
+  const silence = setTimeout(() => {
+    problem = 'did not answer. Try again or pick another model.';
+    child.kill();
+  }, agent.silenceMs);
+
+  child.stdin.end(prompt);
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    silence.refresh();
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return; // log output
+    }
+    // Earlier messages are notes to itself, the last one is the answer
+    if (event.type === 'item.completed' && event.item.type === 'agent_message') answer = event.item.text;
+    if (event.type === 'turn.failed') problem = event.error.message;
+  });
+
+  await closed;
+  clearTimeout(silence);
+  if (answer) yield answer;
+  else if (/\b401\b|log ?in|unauthorized/i.test(problem)) throw new Error(`${agent.name} needs a login. Run "${agent.login}" in a terminal.`);
+  else throw new Error(/^(stopped|could|did)/.test(problem) ? `${agent.name} ${problem}` : `${agent.name}: ${problem}`);
+}
+
+/**
+ * Tools that speak ACP, the Agent Client Protocol, stay running between questions
+ */
+async function* askOverAcp({ id, model, prompt, libraryUrl }) {
   const agent = agents[id];
   const connection = connect(id);
-  const secret = randomUUID();
   const pieces = [];
   let wake = () => {};
   let silence;
@@ -192,13 +274,12 @@ export async function* askAgent({ id, model }, messages, library) {
     }, agent.silenceMs);
   })]).finally(() => clearTimeout(silence));
 
-  openLibraries.set(secret, library);
   let sessionId;
   try {
     await orSilence(connection.ready);
     ({ sessionId } = await orSilence(connection.request('session/new', {
       cwd: connection.cwd,
-      mcpServers: [{ type: 'http', name: 'fastfrwd', url: `http://127.0.0.1:${process.env.PORT || 3001}/mcp/${secret}`, headers: [] }],
+      mcpServers: [{ type: 'http', name: 'fastfrwd', url: libraryUrl, headers: [] }],
     })));
     await orSilence(connection.request('session/set_config_option', { sessionId, configId: 'model', value: model }));
 
@@ -209,10 +290,10 @@ export async function* askAgent({ id, model }, messages, library) {
 
     let finished = false;
     let failure;
-    const prompt = (text) => connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] });
-    prompt(toPrompt(messages))
+    const send = (text) => connection.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] });
+    send(prompt)
       // Refusing a blocked tool ends the turn, so ask once more for the answer itself
-      .then(({ stopReason }) => stopReason === 'cancelled' && prompt('That tool is blocked. Answer the question now, using only the passages and search_library.'))
+      .then(({ stopReason }) => stopReason === 'cancelled' && send('That tool is blocked. Answer the question now, using only the passages and search_library.'))
       .catch((err) => { failure = err; })
       .finally(() => { finished = true; wake(); });
 
@@ -223,11 +304,11 @@ export async function* askAgent({ id, model }, messages, library) {
     if (failure) throw failure;
   } finally {
     connection.listeners.delete(sessionId);
-    openLibraries.delete(secret);
   }
 }
 
 export function stopAgents() {
   for (const connection of [...connections.values()]) connection.close('FastFrwd is closing.');
+  for (const child of runningAgents) child.kill();
 }
 process.on('exit', stopAgents);

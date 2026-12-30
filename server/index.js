@@ -210,6 +210,9 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Ctrl+C or a closed terminal: exit properly, which also stops the AI tools
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit());
+
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🚀 FastFrwd server running on http://localhost:${PORT}\n`);
 });
