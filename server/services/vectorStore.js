@@ -4,13 +4,9 @@
  */
 
 import fs from 'fs';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { EMBEDDING_MODEL } from './nvidia.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const DATA_DIR = process.env.FASTFRWD_DATA_DIR || join(__dirname, '..', 'data');
+import { join } from 'path';
+import { EMBEDDING_MODEL } from './localModels.js';
+import { DATA_DIR } from './dataDir.js';
 
 export class VectorStore {
   constructor(dir) {

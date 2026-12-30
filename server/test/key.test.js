@@ -32,3 +32,9 @@ test('a rate limit is not blamed on the key', async (t) => {
   assert.match(saved.reason, /could not check/i);
   assert.doesNotMatch(save.error, /invalid/);
 });
+
+test('a retired model is not blamed on the key', async (t) => {
+  const { saved, save } = await withNvidia(t, 410);
+  assert.match(saved.reason, /has retired the model/);
+  assert.match(save.error, /has retired the model/);
+});

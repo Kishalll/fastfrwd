@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import fs from 'fs';
-import { embedQuery, isKeyRejected } from './services/nvidia.js';
+import { checkKey, isKeyRejected } from './services/nvidia.js';
 
 import playlistRoutes from './routes/playlist.js';
 import uploadRoutes from './routes/upload.js';
@@ -98,7 +98,7 @@ async function getServerKeyStatus(forceCheck = false) {
   }
 
   try {
-    await embedQuery('health check', key);
+    await checkKey(key);
     keyHealthCache = {
       key,
       checkedAt: now,
@@ -111,7 +111,7 @@ async function getServerKeyStatus(forceCheck = false) {
         hasKey: true,
         isValid: true,
         keyPreview: `nvapi-***${key.slice(-4)}`,
-        reason: 'Could not check the key with NVIDIA right now',
+        reason: err.status === 410 ? err.message : 'Could not check the key with NVIDIA right now',
       };
     }
     keyHealthCache = {
@@ -144,11 +144,13 @@ app.post('/api/config/api-key', async (req, res) => {
   if (!key) return res.status(400).json({ error: 'NVIDIA API key is required' });
 
   try {
-    await embedQuery('connection test', key);
+    await checkKey(key);
   } catch (err) {
     if (!isKeyRejected(err)) {
       return res.status(502).json({
-        error: 'Could not check this key with NVIDIA right now, so it was not saved. Try again in a minute.',
+        error: err.status === 410
+          ? err.message
+          : 'Could not check this key with NVIDIA right now, so it was not saved. Try again in a minute.',
         details: err.message,
       });
     }

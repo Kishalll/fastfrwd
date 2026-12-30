@@ -1,9 +1,11 @@
 import './temp-data.js';
+import './fake-services.js';
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { join } from 'node:path';
-import { VectorStore } from '../services/vectorStore.js';
+
+const { VectorStore } = await import('../services/vectorStore.js');
 
 const base = process.env.FASTFRWD_DATA_DIR;
 let dir;

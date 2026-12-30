@@ -21,6 +21,8 @@ npm start
 ```    
 4 . Enter that API key in the popup in ur first run and u r good to go.
 
+Search runs on ur own computer. The first video or file u add downloads the search models once (about 60 MB).
+
 **NOTE** - This is still under development . Feel free to Report bugs or Suggest a feature by Starting a [new discussion](https://github.com/Kishalll/fastfrwd/discussions)!
 
 ### Dev Notes:

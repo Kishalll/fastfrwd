@@ -1,42 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateEmbeddings, embedQuery } from '../services/nvidia.js';
+import { chatComplete, checkKey, isKeyRejected } from '../services/nvidia.js';
 
-const realSetTimeout = globalThis.setTimeout;
+const fakeStatus = (t, status) => t.mock.method(globalThis, 'fetch', async () => new Response('nope', { status }));
 
-// Replies with each status in turn, then keeps repeating the last one
-function fakeApi(t, ...statuses) {
-  const calls = { count: 0 };
-  t.mock.method(globalThis, 'setTimeout', (fn) => realSetTimeout(fn, 0));
-  t.mock.method(globalThis, 'fetch', async () => {
-    const status = statuses[Math.min(calls.count++, statuses.length - 1)];
-    return status === 200
-      ? Response.json({ data: [{ embedding: [1, 0] }] })
-      : new Response('nope', { status });
-  });
-  return calls;
-}
-
-test('indexing waits out a rate limit', async (t) => {
-  const calls = fakeApi(t, 429, 503, 200);
-  assert.deepEqual(await generateEmbeddings(['a'], 'key'), [[1, 0]]);
-  assert.equal(calls.count, 3);
+test('only a rejected key counts as a bad key', async (t) => {
+  for (const [status, rejected] of [[401, true], [403, true], [429, false], [500, false]]) {
+    fakeStatus(t, status);
+    const err = await checkKey('key').catch((e) => e);
+    assert.equal(isKeyRejected(err), rejected, String(status));
+  }
 });
 
-test('indexing gives up after three retries', async (t) => {
-  const calls = fakeApi(t, 429);
-  await assert.rejects(generateEmbeddings(['a'], 'key'), { status: 429 });
-  assert.equal(calls.count, 4);
-});
-
-test('a rejected key is not retried', async (t) => {
-  const calls = fakeApi(t, 401);
-  await assert.rejects(generateEmbeddings(['a'], 'key'), { status: 401 });
-  assert.equal(calls.count, 1);
-});
-
-test('a chat question fails fast instead of making the user wait', async (t) => {
-  const calls = fakeApi(t, 429);
-  await assert.rejects(embedQuery('a', 'key'), { status: 429 });
-  assert.equal(calls.count, 1);
+test('a retired model is explained in plain words', async (t) => {
+  fakeStatus(t, 410);
+  await assert.rejects(chatComplete([], 'key'), /NVIDIA has retired the model .+ needs an update/);
 });

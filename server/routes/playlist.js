@@ -5,7 +5,7 @@
 import { Router } from 'express';
 import { getPlaylistVideos, getVideoTranscript } from '../services/youtube.js';
 import { chunkText } from '../services/chunker.js';
-import { generateEmbeddings, isKeyRejected } from '../services/nvidia.js';
+import { generateEmbeddings } from '../services/localModels.js';
 import vectorStore from '../services/vectorStore.js';
 import { syncUploadItemOnSourceRemoval, clearUploadState } from './upload.js';
 import { clearAllConversations } from '../services/ragEngine.js';
@@ -141,7 +141,7 @@ function getPendingSnapshot() {
 }
 
 // Returns null when the job was paused or cleared along the way
-async function processVideoItem(item, apiKey, run) {
+async function processVideoItem(item, run) {
   const sourceId = getSourceId(item.videoId);
 
   if (vectorStore.hasSource(sourceId)) {
@@ -173,7 +173,7 @@ async function processVideoItem(item, apiKey, run) {
 
   setItemStatus(item.videoId, 'embedding', `Embedding ${chunks.length} chunks...`);
   const texts = chunks.map(c => c.text);
-  const embeddings = await generateEmbeddings(texts, apiKey);
+  const embeddings = await generateEmbeddings(texts);
   if (run !== playlistState.run) return null;
 
   vectorStore.addSource(sourceId, {
@@ -189,7 +189,7 @@ async function processVideoItem(item, apiKey, run) {
   return { status: 'done', message: `✅ ${chunks.length} chunks indexed`, chunkCount: chunks.length };
 }
 
-async function streamPlaylistItems({ req, res, apiKey, run, itemStatusesToProcess }) {
+async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
@@ -235,13 +235,9 @@ async function streamPlaylistItems({ req, res, apiKey, run, itemStatusesToProces
 
       let result;
       try {
-        result = await processVideoItem(item, apiKey, run);
+        result = await processVideoItem(item, run);
       } catch (err) {
         if (isOutdated()) return;
-        if (isKeyRejected(err)) {
-          markInterruptedAsHeld();
-          throw err;
-        }
         setItemStatus(item.videoId, 'failed', err.message);
         result = { status: 'failed', message: err.message, chunkCount: 0 };
       }
@@ -298,10 +294,9 @@ async function streamPlaylistItems({ req, res, apiKey, run, itemStatusesToProces
  * POST /api/playlist/load
  */
 router.post('/load', async (req, res) => {
-  const { url, apiKey } = req.body;
+  const { url } = req.body;
 
   if (!url) return res.status(400).json({ error: 'Playlist URL is required' });
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
   if (playlistState.running) return res.status(409).json({ error: 'Another playlist is currently being processed' });
 
   const run = startRun();
@@ -315,15 +310,13 @@ router.post('/load', async (req, res) => {
     return res.status(400).json({ error: `Failed to fetch playlist data: ${err.message}` });
   }
 
-  await streamPlaylistItems({ req, res, apiKey, run, itemStatusesToProcess: ['pending'] });
+  await streamPlaylistItems({ req, res, run, itemStatusesToProcess: ['pending'] });
 });
 
 /**
  * POST /api/playlist/resume
  */
 router.post('/resume', async (req, res) => {
-  const { apiKey } = req.body;
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
 
   markInterruptedAsHeld();
   const hasPending = playlistState.items.some(item => item.status === 'held');
@@ -331,7 +324,7 @@ router.post('/resume', async (req, res) => {
     return res.status(404).json({ error: 'No interrupted playlist found to resume' });
   }
 
-  await streamPlaylistItems({ req, res, apiKey, run: startRun(), itemStatusesToProcess: ['held'] });
+  await streamPlaylistItems({ req, res, run: startRun(), itemStatusesToProcess: ['held'] });
 });
 
 /**
@@ -348,10 +341,8 @@ router.post('/defer', (req, res) => {
  * POST /api/playlist/retry/:videoId
  */
 router.post('/retry/:videoId', async (req, res) => {
-  const { apiKey } = req.body;
   const videoId = req.params.videoId;
 
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
   if (playlistState.running) return res.status(409).json({ error: 'Playlist is currently processing' });
 
   const item = playlistState.items.find(v => v.videoId === videoId);
@@ -359,7 +350,7 @@ router.post('/retry/:videoId', async (req, res) => {
 
   const { run } = playlistState;
   try {
-    const result = await processVideoItem(item, apiKey, run);
+    const result = await processVideoItem(item, run);
     if (!result) return res.status(409).json({ error: 'Retry was cancelled' });
     playlistState.updatedAt = nowIso();
     return res.json({

@@ -1,33 +1,19 @@
 import './temp-data.js';
+import './fake-services.js';
 import test, { before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { registerHooks } from 'node:module';
 import express from 'express';
+import { fake, resetFake } from './fake-models.js';
 
-registerHooks({
-  resolve: (specifier, context, next) => (specifier.endsWith('services/youtube.js')
-    ? { url: new URL('./fake-youtube.js', import.meta.url).href, shortCircuit: true }
-    : next(specifier, context)),
-});
 const { default: playlistRoutes } = await import('../routes/playlist.js');
 const { default: uploadRoutes } = await import('../routes/upload.js');
 
-const realFetch = globalThis.fetch;
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 let server;
 let base;
-let statusFor = () => 200; // what NVIDIA answers for a given text
 
 before(async () => {
-  globalThis.fetch = async (url, options) => {
-    if (!String(url).includes('nvidia.com')) return realFetch(url, options);
-    const { input } = JSON.parse(options.body);
-    await wait(150);
-    const status = statusFor(input[0]);
-    if (status !== 200) return new Response('nope', { status });
-    return Response.json({ data: input.map(() => ({ embedding: [1, 0] })) });
-  };
   const app = express();
   app.use(express.json());
   app.use('/playlist', playlistRoutes);
@@ -37,50 +23,39 @@ before(async () => {
 });
 
 after(() => {
-  globalThis.fetch = realFetch;
   server.closeAllConnections();
   server.close();
 });
 
 afterEach(async () => {
-  statusFor = () => 200;
+  resetFake();
   await clear();
   await wait(500); // let any leftover work finish before the next test
   await clear();
 });
 
-const post = (path, signal) => realFetch(base + path, {
+const post = (path, signal) => fetch(base + path, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ url: 'x', apiKey: 'test' }),
+  body: JSON.stringify({ url: 'x' }),
   signal,
 });
-const clear = () => realFetch(`${base}/playlist/clear`, { method: 'DELETE' });
-const get = async (path) => (await realFetch(base + path)).json();
+const clear = () => fetch(`${base}/playlist/clear`, { method: 'DELETE' });
+const get = async (path) => (await fetch(base + path)).json();
 const indexed = async () => (await get('/playlist/sources')).sources.map((s) => s.name).sort();
 const statuses = async () => Object.fromEntries(
   ((await get('/playlist/pending')).pending?.items || []).map((i) => [i.videoId, i.status]),
 );
 const upload = (...files) => {
   const form = new FormData();
-  form.append('apiKey', 'test');
   for (const [name, text] of files) form.append('files', new Blob([text]), name);
-  return realFetch(`${base}/upload/files`, { method: 'POST', body: form });
+  return fetch(`${base}/upload/files`, { method: 'POST', body: form });
 };
 
 test('one failed video does not stop the playlist', async () => {
-  statusFor = (text) => (text.includes('of b') ? 400 : 200);
+  fake.failsOn = 'of b';
   await (await post('/playlist/load')).text();
   assert.deepEqual(await statuses(), { a: 'done', b: 'failed', c: 'done' });
-});
-
-test('a rejected key pauses the playlist, and it resumes with a good key', async () => {
-  statusFor = (text) => (text.includes('of a') ? 200 : 401);
-  assert.match(await (await post('/playlist/load')).text(), /API error \(401\)/);
-  assert.deepEqual(await statuses(), { a: 'done', b: 'held', c: 'held' });
-  statusFor = () => 200;
-  await (await post('/playlist/resume')).text();
-  assert.deepEqual(await indexed(), ['a', 'b', 'c']);
 });
 
 test('clearing during a load leaves nothing behind', async () => {
@@ -135,7 +110,7 @@ test('the same file is only indexed once', async () => {
 
 test('a removed file can be uploaded again', async () => {
   const { results } = await (await upload(['notes.txt', 'same text'])).json();
-  await realFetch(`${base}/playlist/source/${results[0].sourceId}`, { method: 'DELETE' });
+  await fetch(`${base}/playlist/source/${results[0].sourceId}`, { method: 'DELETE' });
   await upload(['notes.txt', 'same text']);
   assert.deepEqual(await indexed(), ['notes.txt']);
   assert.equal((await get('/upload/pending')).pending.items.length, 1);

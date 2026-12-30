@@ -7,18 +7,14 @@ import multer from 'multer';
 import { createHash } from 'crypto';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
 import { parseFile, getSupportedExtensions } from '../services/fileParser.js';
 import { chunkText } from '../services/chunker.js';
-import { generateEmbeddings } from '../services/nvidia.js';
+import { generateEmbeddings } from '../services/localModels.js';
 import vectorStore from '../services/vectorStore.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+import { DATA_DIR } from '../services/dataDir.js';
 
 // Configure multer for file uploads
-const uploadDir = join(__dirname, '..', 'data', 'uploads');
+const uploadDir = path.join(DATA_DIR, 'uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
 const storage = multer.diskStorage({
@@ -168,7 +164,7 @@ function getPendingSnapshot() {
 }
 
 // Returns null when the job was paused or cleared along the way
-async function processFileItem(item, apiKey, run) {
+async function processFileItem(item, run) {
   if (!item.storedPath || !fs.existsSync(item.storedPath)) {
     setItemStatus(item, 'failed', 'Original uploaded file is missing. Re-upload this file to continue.');
     return { status: 'failed', message: item.message };
@@ -194,7 +190,7 @@ async function processFileItem(item, apiKey, run) {
 
   setItemStatus(item, 'embedding', `Embedding ${chunks.length} chunks...`);
   const texts = chunks.map(c => c.text);
-  const embeddings = await generateEmbeddings(texts, apiKey);
+  const embeddings = await generateEmbeddings(texts);
   if (run !== uploadState.run) return null;
 
   vectorStore.addSource(sourceId, {
@@ -214,7 +210,7 @@ async function processFileItem(item, apiKey, run) {
   return { status: 'done', message: item.message };
 }
 
-async function processSpecificItems(items, apiKey, disconnectedRef = { value: false }) {
+async function processSpecificItems(items, disconnectedRef = { value: false }) {
   const run = startRun();
   const isOutdated = () => run !== uploadState.run;
 
@@ -225,7 +221,7 @@ async function processSpecificItems(items, apiKey, disconnectedRef = { value: fa
     }
 
     try {
-      await processFileItem(item, apiKey, run);
+      await processFileItem(item, run);
     } catch (err) {
       if (!isOutdated()) setItemStatus(item, 'failed', err.message || 'File processing failed');
     }
@@ -256,14 +252,6 @@ router.post('/files', (req, res, next) => {
     next();
   });
 }, async (req, res) => {
-  let { apiKey } = req.body;
-
-  // Since multer parses the body AFTER the global middleware, we need to handle the placeholder here
-  if ((!apiKey || apiKey === '__env__') && process.env.NVIDIA_API_KEY) {
-    apiKey = process.env.NVIDIA_API_KEY;
-  }
-
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
   if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files uploaded' });
   if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
 
@@ -314,7 +302,7 @@ router.post('/files', (req, res, next) => {
   });
 
   const items = [...created.values()];
-  await processSpecificItems(items.filter(item => item.status === 'pending'), apiKey, disconnected);
+  await processSpecificItems(items.filter(item => item.status === 'pending'), disconnected);
 
   if (disconnected.value || res.writableEnded) return;
 
@@ -332,18 +320,12 @@ router.post('/files', (req, res, next) => {
  * Resume held/pending files only
  */
 router.post('/resume', async (req, res) => {
-  let { apiKey } = req.body;
-  if ((!apiKey || apiKey === '__env__') && process.env.NVIDIA_API_KEY) {
-    apiKey = process.env.NVIDIA_API_KEY;
-  }
-
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
   if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
 
   const targets = uploadState.items.filter(item => item.status === 'held' || item.status === 'pending');
   if (targets.length === 0) return res.status(404).json({ error: 'No interrupted files to resume' });
 
-  await processSpecificItems(targets, apiKey, { value: false });
+  await processSpecificItems(targets, { value: false });
 
   res.json({
     resumed: targets.length,
@@ -359,14 +341,8 @@ router.post('/resume', async (req, res) => {
  * Retry one failed/held file
  */
 router.post('/retry/:itemId', async (req, res) => {
-  let { apiKey } = req.body;
   const itemId = req.params.itemId;
 
-  if ((!apiKey || apiKey === '__env__') && process.env.NVIDIA_API_KEY) {
-    apiKey = process.env.NVIDIA_API_KEY;
-  }
-
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
   if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
 
   const item = uploadState.items.find(f => f.id === itemId);
@@ -378,7 +354,7 @@ router.post('/retry/:itemId', async (req, res) => {
 
   const run = startRun();
   try {
-    await processFileItem(item, apiKey, run);
+    await processFileItem(item, run);
   } catch (err) {
     if (run === uploadState.run) setItemStatus(item, 'failed', err.message || 'Retry failed');
   } finally {

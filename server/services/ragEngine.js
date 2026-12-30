@@ -1,10 +1,19 @@
 /**
  * RAG Engine — Retrieval Augmented Generation orchestrator
- * Handles the full pipeline: embed query → retrieve → augment → stream
+ * Handles the full pipeline: rewrite → search → rerank → augment → stream
  */
 
-import { embedQuery, chatStream } from './nvidia.js';
+import { chatStream, chatComplete } from './nvidia.js';
+import { embedQuery, rerank } from './localModels.js';
+import { bm25Search, mergeRankings } from './search.js';
 import vectorStore from './vectorStore.js';
+
+const SEARCH_DEPTH = 30; // results taken from each search before merging
+const RERANK_COUNT = 20;
+const MAX_PASSAGES = 8;
+// Scores vary a lot between questions, so compare with the best passage, not a fixed limit.
+// Measured on 27 questions over 10 lecture videos: 5 never dropped the right video, 4 did.
+const MAX_SCORE_GAP = 5;
 
 // Store conversation histories per session
 const conversations = new Map();
@@ -41,6 +50,52 @@ export function getConversation(sessionId) {
 }
 
 /**
+ * Turn a follow-up like "explain that again" into a question that can be searched
+ */
+async function toSearchQuestion(history, userMessage, apiKey) {
+  if (history.length === 0) return userMessage;
+
+  const chat = history.slice(-4).map(m => `${m.role}: ${m.content.slice(0, 1000)}`).join('\n\n');
+  try {
+    const rewritten = await chatComplete([
+      {
+        role: 'system',
+        content: 'Rewrite the last message as one full question that makes sense without the chat. If it already does, repeat it unchanged. Do not answer it. Reply with the question only.',
+      },
+      { role: 'user', content: `Chat:\n${chat}\n\nLast message: ${userMessage}` },
+    ], apiKey);
+    return rewritten?.trim() || userMessage;
+  } catch (err) {
+    console.warn(`Searching with the original question: ${err.message}`);
+    return userMessage;
+  }
+}
+
+/**
+ * Find the passages that best match a question
+ */
+async function findPassages(question) {
+  const bySimilarity = vectorStore.search(await embedQuery(question), vectorStore.size);
+  const candidates = mergeRankings([
+    bySimilarity.slice(0, SEARCH_DEPTH),
+    bm25Search(bySimilarity, question, SEARCH_DEPTH),
+  ], RERANK_COUNT);
+
+  try {
+    const scores = await rerank(question, candidates.map(c => c.text));
+    const best = Math.max(...scores);
+    return candidates
+      .map((c, i) => ({ ...c, score: scores[i] }))
+      .filter(c => c.score >= best - MAX_SCORE_GAP)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_PASSAGES);
+  } catch (err) {
+    console.warn(`Reranking failed: ${err.message}`);
+    return candidates.slice(0, MAX_PASSAGES);
+  }
+}
+
+/**
  * Process a user message through the RAG pipeline
  * Returns a readable stream of the AI response
  */
@@ -54,8 +109,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   const asksForSourceList = /\b(source|sources|what can you access|available sources|knowledge base|what do you have)\b/i.test(userMessage);
 
   if (vectorStore.size > 0) {
-    const queryEmbedding = await embedQuery(userMessage, apiKey);
-    const results = vectorStore.search(queryEmbedding, 8);
+    const results = await findPassages(await toSearchQuestion(conversation.messages, userMessage, apiKey));
 
     const uniqueSourceMap = new Map();
     for (const r of results) {
