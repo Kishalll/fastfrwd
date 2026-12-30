@@ -85,6 +85,39 @@ label { font-weight: 700; }
 .leaf-right { border-radius: 0 6px 6px 0; box-shadow: inset 26px 0 26px -26px #6b7a99; }
 .slip { display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 3px; background: var(--paper); box-shadow: 0 8px 18px rgba(6, 32, 22, 0.35); }
 
+/* Home */
+.home { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0 56px; align-content: space-between; }
+.home-intro { align-self: center; display: flex; flex-direction: column; gap: 22px; padding: 20px 0 20px 30px; color: #fff; }
+.home-intro h1 { font-size: clamp(40px, 5.6vw, 78px); line-height: 1.12; text-wrap: balance; }
+.home-intro p { max-width: 36ch; font-size: 21px; line-height: 32px; }
+.home-intro .btn { min-height: 58px; padding: 0 26px; font-size: 20px; }
+.home-intro .btn:not(.btn-ask) { border-color: #fff; background: none; color: #fff; }
+.home-intro .btn:not(.btn-ask):hover { background: #2c7159; }
+.home a:focus-visible, .home button:focus-visible { outline-color: #fff; }
+.home .example-proof a:focus-visible { outline-color: var(--red); }
+.example { position: relative; padding: 34px 26px 84px 0; }
+.example-tabs { display: flex; gap: 6px; padding-left: clamp(0px, 24vw - 220px, calc(var(--margin-width) + 20px)); }
+.example-tabs button { min-height: 46px; padding: 0 20px; border: 0; border-radius: 6px 6px 0 0; background: var(--cover-line); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.example-tabs button:hover, .example-tabs button[aria-pressed="true"] { background: var(--paper); }
+.example-page {
+  display: grid; grid-template-columns: var(--margin-width) minmax(0, 1fr); align-content: start; gap: 22px 0; min-height: 500px; padding: 42px 40px 190px 0; border-radius: 6px;
+  background:
+    linear-gradient(90deg, transparent calc(var(--margin-width) - 2px), var(--margin-line) 0 var(--margin-width), transparent 0),
+    linear-gradient(var(--squares) 1px, transparent 1px) 0 0 / var(--square) var(--square),
+    linear-gradient(90deg, var(--squares) 1px, transparent 1px) 0 0 / var(--square) var(--square),
+    var(--paper);
+  box-shadow: 0 14px 30px rgba(6, 32, 22, 0.4);
+}
+.example-page h2 { grid-column: 2; padding-left: 28px; font-size: clamp(27px, 3vw, 42px); line-height: 1.2; text-wrap: balance; }
+.example-page > p { max-width: 44ch; padding-left: 28px; font-size: 20px; line-height: 30px; }
+.example-page .example-time { padding: 0 12px 0 0; color: var(--red); font-size: 18px; font-weight: 700; text-align: right; }
+.example-proof { position: absolute; right: 0; bottom: 0; width: min(440px, 78%); gap: 8px; padding: 20px 22px; border: 2px solid var(--ink); }
+.example-proof h3 { margin: 0; font-size: 20px; }
+.example-proof .btn { align-self: flex-start; }
+.home-facts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 26px; border-radius: 6px; background: var(--paper); }
+.home-facts > div { padding: 22px 28px; }
+.home-facts > div + div { border-left: 1px solid var(--line); }
+
 /* Sessions */
 .renamable { padding: 2px 8px; border: 2px solid transparent; border-radius: 3px; cursor: text; touch-action: manipulation; }
 .renamable:hover { border-color: var(--line); }
@@ -347,6 +380,11 @@ label { font-weight: 700; }
   .session-title { flex-basis: 100%; }
   .chat-page { border-radius: 6px; overflow: visible; }
   .messages { overflow: visible; background-attachment: scroll; }
+  .home { grid-template-columns: minmax(0, 1fr); }
+  .home-intro { padding: 16px 4px; }
+  .example { padding-right: 0; }
+  .home-facts { grid-template-columns: minmax(0, 1fr); }
+  .home-facts > div + div { border-left: 0; border-top: 1px solid var(--line); }
 }
 
 @media (max-width: 600px) {
@@ -374,6 +412,13 @@ label { font-weight: 700; }
   .video-item, .file-item { grid-template-columns: minmax(0, 1fr) auto auto; }
   .video-title, .file-name { grid-column: 1 / -1; padding-top: 6px; }
   .settings-main { padding: 22px 18px; }
+  .example { padding-bottom: 0; }
+  .example-tabs { padding-left: 0; }
+  .example-tabs button { padding: 0 12px; }
+  .example-page { min-height: 0; padding: 26px 14px 24px 0; }
+  .example-page h2, .example-page > p { padding-left: 14px; }
+  .example-page .example-time { padding: 0 7px 0 0; font-size: 15px; }
+  .example-proof { position: static; width: auto; margin: -6px 8px 0; }
   .chat-card, .chat-new { min-height: 200px; }
 }
 

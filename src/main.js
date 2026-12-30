@@ -122,7 +122,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-const VIEWS = { sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
+const VIEWS = { home: 'Home', sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
 const IN_SESSION = ['chat', 'sources', 'past-chats'];
 const SIDE_SOURCES = 8;
 const DOUBLE_CLICK_MS = 350;
@@ -130,6 +130,34 @@ const PINNED_HEIGHT = 48; // the strip that stays of a question, same as in styl
 const LONG_QUESTION = 160; // longer ones are not written by hand
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
 const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
+
+// Real answers and captions for the homepage
+const EXAMPLES = [
+  {
+    question: 'How much fits through the first path?',
+    answer: '8 units. Every edge on the path has a limit, and the smallest one decides. Here the limits are 10, 8 and 10.',
+    time: '1:51',
+    video: 'Ford Fulkerson algorithm for Maximum Flow Problem Example',
+    videoId: '3LG-My_MoWc',
+    quote: '"...10 8 and 10 so here the bottleneck capacity will be eight, now let me add this flow through this path..."',
+  },
+  {
+    question: 'What is the flow after the second path?',
+    answer: '10 units. The first path carried 8 and the second adds 2 more.',
+    time: '4:28',
+    video: 'Ford Fulkerson algorithm for Maximum Flow Problem Example',
+    videoId: '3LG-My_MoWc',
+    quote: '"...so the flow has become 8 plus 2 is equal to 10, so now let me do this updates in the next instance of the graph..."',
+  },
+  {
+    question: 'How does BFS remember where to go next?',
+    answer: 'It keeps a queue. Neighbours it has not visited yet join at the back, and it always takes the next node from the front.',
+    time: '4:31',
+    video: 'Breadth First Search Algorithm Example',
+    videoId: '6mgIsZZT-Sk',
+    quote: '"...4 is having two other nodes 7 and 8 who are not visited, so I shall put this 7 and I shall make this one visited..."',
+  },
+];
 
 const AI_NOTES = {
   opencode: 'Free models only',
@@ -164,7 +192,7 @@ async function init() {
 // ===== PAGES =====
 async function showView() {
   const asked = location.hash.slice(1);
-  const name = Object.hasOwn(VIEWS, asked) ? asked : 'sessions';
+  const name = Object.hasOwn(VIEWS, asked) ? asked : 'home';
   // Reloaded, or came back from the New session page
   if (IN_SESSION.includes(name) && !state.session) return reopenSession();
   if (name === 'new-session' && state.isStreaming) return go('chat');
@@ -177,11 +205,11 @@ async function showView() {
   for (const view of $$('.view')) view.hidden = view.id !== `view-${name}`;
   for (const el of $$('.in-session')) el.hidden = !IN_SESSION.includes(name);
   $('#nav-app').hidden = IN_SESSION.includes(name);
-  for (const link of $$('.top nav a')) {
+  for (const link of $$('.top nav a, .brand')) {
     if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  document.title = `${VIEWS[name]} - FastFrwd`;
+  document.title = name === 'home' ? 'FastFrwd' : `${VIEWS[name]} - FastFrwd`;
 
   // The loading status shows on whichever page the sources are added from
   const isNew = name === 'new-session';
@@ -198,6 +226,15 @@ function go(name) {
   showView();
   window.scrollTo(0, 0);
   $('.view:not([hidden])')?.focus();
+}
+
+function showExample(i) {
+  const example = EXAMPLES[i];
+  $$('.example-tabs button').forEach((tab, n) => tab.setAttribute('aria-pressed', n === i));
+  for (const el of $$('#example [data-part]')) el.textContent = example[el.dataset.part];
+  $('#example [data-part="time"]').textContent = `Video ${example.time}`;
+  $('#example-link').textContent = `Open video at ${example.time}`;
+  $('#example-link').href = videoUrl(example.videoId, example.time);
 }
 
 // ===== SESSIONS =====
@@ -817,6 +854,10 @@ function setupEventListeners() {
   els.resumeLater.addEventListener('click', deferHeldJobs);
   els.proofClose.addEventListener('click', () => els.proof.close());
   els.proof.addEventListener('click', (e) => { if (e.target === els.proof) els.proof.close(); }); // the backdrop
+
+  // Home
+  $$('.example-tabs button').forEach((tab, i) => tab.addEventListener('click', () => showExample(i)));
+  showExample(0);
 
   // Sessions
   els.newSession.addEventListener('click', () => { state.isDraft = false; }); // always an empty form
@@ -1786,6 +1827,11 @@ function proofFrom(name) {
   return from;
 }
 
+function videoUrl(videoId, timestamp) {
+  const seconds = (timestamp || '0').split(':').reduce((total, part) => total * 60 + Number(part), 0);
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&t=${seconds}s`;
+}
+
 function showProof({ source, timestamp, text }) {
   const name = document.createElement('strong');
   name.textContent = source.source;
@@ -1795,8 +1841,7 @@ function showProof({ source, timestamp, text }) {
 
   els.proofLink.hidden = source.type !== 'video';
   if (source.type === 'video') {
-    const seconds = (timestamp || '0').split(':').reduce((total, part) => total * 60 + Number(part), 0);
-    els.proofLink.href = `https://www.youtube.com/watch?v=${encodeURIComponent(source.sourceId.replace(/^video_/, ''))}&t=${seconds}s`;
+    els.proofLink.href = videoUrl(source.sourceId.replace(/^video_/, ''), timestamp);
     els.proofLink.textContent = timestamp ? `Open video at ${timestamp}` : 'Open video';
   }
   els.proof.showModal();

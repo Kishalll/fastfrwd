@@ -13,7 +13,7 @@
 <body>
   <header class="top">
     <div class="top-left">
-      <a class="brand" href="#sessions"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
+      <a class="brand" href="#home" aria-label="FastFrwd, home"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
       <a class="in-session" href="#sessions" hidden>All sessions</a>
       <p id="session-title" class="session-title renamable hand in-session" tabindex="0" title="Double-click to rename" hidden></p>
     </div>
@@ -29,6 +29,41 @@
       <button type="button" id="new-chat" class="btn nav-new">New chat</button>
     </nav>
   </header>
+
+  <!-- Home -->
+  <main id="view-home" class="view home" tabindex="-1" hidden>
+    <div class="home-intro">
+      <h1 class="hand">Ask your lectures a question</h1>
+      <p>Add a YouTube playlist or your own notes. FastFrwd answers from them and shows the minute it came from.</p>
+      <div class="field-row">
+        <a class="btn btn-ask" href="#new-session">Start a new session</a>
+        <a class="btn" href="#sessions">Open your sessions</a>
+      </div>
+    </div>
+    <section id="example" class="example" aria-label="Example answer">
+      <div class="example-tabs" role="group" aria-label="Example questions">
+        <button type="button" aria-pressed="true">First path</button>
+        <button type="button" aria-pressed="false">Total flow</button>
+        <button type="button" aria-pressed="false">BFS</button>
+      </div>
+      <div class="example-page" aria-live="polite">
+        <h2 class="hand" data-part="question"></h2>
+        <p class="example-time"><span data-part="time"></span></p>
+        <p data-part="answer"></p>
+      </div>
+      <div class="slip example-proof">
+        <h3>Where this came from</h3>
+        <p><strong data-part="video"></strong></p>
+        <p data-part="quote"></p>
+        <a id="example-link" class="btn btn-primary" target="_blank" rel="noopener"></a>
+      </div>
+    </section>
+    <div class="home-facts">
+      <div><h2>What you can add</h2><p>YouTube playlists with captions, and PDF, Word, TXT or MD files.</p></div>
+      <div><h2>Who answers</h2><p>NVIDIA with a free key, or OpenCode, Codex, Claude Code or Antigravity if you have them.</p></div>
+      <div><h2>Where it is saved</h2><p>Your videos, files and chats are saved on this computer.</p></div>
+    </div>
+  </main>
 
   <!-- Sessions -->
   <main id="view-sessions" class="view" tabindex="-1" hidden>
