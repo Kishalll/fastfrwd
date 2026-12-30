@@ -67,25 +67,39 @@ function startTimer() {
   return { timings, lap };
 }
 
+// The model sometimes hands "how big is that?" straight back
+function isStillVague(rewritten, original) {
+  const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  return plain(rewritten) === plain(original) && /\b(it|that|this|they|them|those|these)\b/i.test(original);
+}
+
 /**
  * Turn a follow-up like "explain that again" into a question that can be searched
  */
 export async function toSearchQuestion(history, userMessage, apiKey) {
   if (history.length === 0) return userMessage;
 
+  // Enough to find the topic when the model cannot help
+  const lastQuestion = history.findLast(m => m.role === 'user').content;
+  const both = `${lastQuestion} ${userMessage}`;
+
   const chat = history.slice(-4).map(m => `${m.role}: ${m.content.slice(0, 1000)}`).join('\n\n');
   try {
     const rewritten = await chatComplete([
       {
         role: 'system',
-        content: 'Rewrite the last message as one full question that makes sense without the chat. If it already does, repeat it unchanged. Do not answer it. Reply with the question only.',
+        content: `Rewrite the student's last message as a search question for someone who has not seen the chat.
+Replace every word that points back at the chat, such as it, that, they, those, there or "the first one", with the name of the thing it stands for. Name the topic too if the message leaves it out.
+Example: after a chat about photosynthesis, "why does it need that?" becomes "Why does photosynthesis need sunlight?"
+If the message starts a new topic, repeat it unchanged. Do not answer it. Reply with the question only.`,
       },
       { role: 'user', content: `Chat:\n${chat}\n\nLast message: ${userMessage}` },
     ], apiKey);
-    return rewritten?.trim() || userMessage;
+    if (!rewritten?.trim() || isStillVague(rewritten, userMessage)) return both;
+    return rewritten.trim();
   } catch (err) {
-    console.warn(`Searching with the original question: ${err.message}`);
-    return userMessage;
+    console.warn(`Searching with the last two questions: ${err.message}`);
+    return both;
   }
 }
 

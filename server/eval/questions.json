@@ -205,7 +205,7 @@
         "quote": "the bottleneck capacity would be 2 here"
       }
     ],
-    "searchAs": "How does the residual capacity of individual edges determine the maximum flow that can be pushed through an entire augmenting path?",
+    "searchAs": "How does the residual capacity of individual edges determine the maximum flow the entire augmenting path can take?",
     "expect": "bottleneck|smallest|minimum"
   },
   {
@@ -220,7 +220,7 @@
         "quote": "backward movement is not possible"
       }
     ],
-    "searchAs": "So why couldn't they go backwards along that edge at the end?",
+    "searchAs": "Why couldn't the Ford-Fulkerson algorithm traverse a backward edge at the end of the example?",
     "expect": "flow.{0,60}\\b(0|zero)\\b"
   },
   {
@@ -307,7 +307,7 @@
         "quote": "classifying about 96% of the new images"
       }
     ],
-    "searchAs": "How accurate is the network on normal, clean digit images?",
+    "searchAs": "How good is the trained digit-recognition network on normal digits?",
     "expect": "96\\W{0,3}%"
   },
   {
@@ -389,7 +389,7 @@
         "quote": "trained with a context size of 2048"
       }
     ],
-    "searchAs": "How big was that limit for GPT-3?",
+    "searchAs": "How big was the context window limit for GPT-3?",
     "expect": "2,?048"
   },
   {
@@ -466,7 +466,7 @@
         "quote": "there would typically be no masking"
       }
     ],
-    "searchAs": "Do translation models do that too?",
+    "searchAs": "why arent later words allowed to affect earlier ones do translation models do that too?",
     "expect": "cross-attention|no masking|not? mask"
   },
   {
@@ -548,7 +548,7 @@
         "quote": "tell us the sequence in which nodes"
       }
     ],
-    "searchAs": "How would an exam question ask for the order in which DFS visits the nodes?",
+    "searchAs": "what order does dfs end up visiting the nodes in how would they ask that in an exam?",
     "expect": "sequence|options"
   },
   {
@@ -625,7 +625,127 @@
         "quote": "it's possible to move from 3 to 4"
       }
     ],
-    "searchAs": "What does a `1` in the final matrix mean if there is no direct edge between the nodes, such as from node 3 to node 4?",
+    "searchAs": "In Warshall's algorithm, what does a 1 in the final matrix mean if there is no direct edge from vertex 3 to vertex 4?",
     "expect": "indirect|through"
+  },
+  {
+    "id": 41,
+    "type": "follow-up",
+    "after": 17,
+    "question": "what would go wrong if they were?",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "9:59",
+        "quote": "it's important for this cost function to have a nice smooth output"
+      }
+    ],
+    "expect": "smooth|gradient|calculus|small (step|change)",
+    "searchAs": "What would go wrong if artificial neurons were binary (just on or off) like biological neurons?"
+  },
+  {
+    "id": 42,
+    "type": "follow-up",
+    "after": 19,
+    "question": "can it end up at the wrong lowest point?",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "6:33",
+        "quote": "there's no guarantee that the local minimum you land in"
+      }
+    ],
+    "expect": "local minim",
+    "searchAs": "Can gradient descent end up at the wrong lowest point?"
+  },
+  {
+    "id": 43,
+    "type": "follow-up",
+    "after": 22,
+    "question": "does it actually land right on it?",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "15:31",
+        "quote": "the true embedding of queen is actually a little farther off"
+      }
+    ],
+    "expect": "not exactly|not quite|farther|further|close|approximat",
+    "searchAs": "Does the resulting vector actually land right on the queen embedding?"
+  },
+  {
+    "id": 44,
+    "type": "follow-up",
+    "after": 23,
+    "question": "how many of those does gpt3 have?",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "8:52",
+        "quote": "not two, but 175 billion parameters"
+      }
+    ],
+    "expect": "175\\W{0,3}billion",
+    "searchAs": "whats the difference between the weights and the data going through the model how many of those does gpt3 have?"
+  },
+  {
+    "id": 45,
+    "type": "follow-up",
+    "after": 28,
+    "question": "whats that trick called?",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "12:26",
+        "quote": "This process is called masking"
+      }
+    ],
+    "expect": "mask",
+    "searchAs": "why do they put minus infinity in there and not just zeros whats that trick called?"
+  },
+  {
+    "id": 46,
+    "type": "follow-up",
+    "after": 29,
+    "question": "how big are the first two compared to the word vector?",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "6:36",
+        "quote": "has a much smaller dimension than the embedding vector"
+      }
+    ],
+    "expect": "smaller|128",
+    "searchAs": "explain queries keys and values in simple words how big are the first two compared to the word vector?"
+  },
+  {
+    "id": 47,
+    "type": "follow-up",
+    "after": 32,
+    "question": "and where does it go after that?",
+    "moments": [
+      {
+        "video": "T90KYy7MHY4",
+        "time": "5:47",
+        "quote": "it will backtrack to DFS 3"
+      }
+    ],
+    "expect": "\\b3\\b",
+    "searchAs": "Where does the DFS algorithm go after it backtracks to node 1 and visits node 4?"
+  },
+  {
+    "id": 48,
+    "type": "follow-up",
+    "after": 38,
+    "question": "what if there isnt one yet?",
+    "moments": [
+      {
+        "video": "rFODvtAU684",
+        "time": "5:35",
+        "quote": "that means it depends upon this result"
+      }
+    ],
+    "expect": "through|depends|\\bk\\b",
+    "searchAs": "if i already found a path between two nodes should i keep looking for another what if there isnt one yet?"
   }
 ]

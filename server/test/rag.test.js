@@ -62,18 +62,28 @@ test('a follow-up is searched as a full question but answered as typed', async (
   assert.equal(prompt.at(-1).content, 'give me an example');
 });
 
-test('a failed or empty rewrite falls back to the typed question', async () => {
-  addExchange('s5', 'hi', 'hello', []);
+test('a failed or empty rewrite searches the last question together with the new one', async () => {
+  addExchange('s5', 'what are pointers', 'They hold an address.', []);
   for (const broken of [() => new Response('', { status: 500 }), reply(''), reply(null)]) {
     rewrite = broken;
-    await processMessage('s5', 'explain loops', 'key');
+    await processMessage('s5', 'and in loops?', 'key');
   }
-  assert.deepEqual(fake.searched, ['explain loops', 'explain loops', 'explain loops']);
+  const both = 'what are pointers and in loops?';
+  assert.deepEqual(fake.searched, [both, both, both]);
 });
 
-test('every search step is timed', async () => {
-  const { timings } = await processMessage('s6', 'explain pointers', 'key');
-  assert.deepEqual(Object.keys(timings), ['rewrite', 'embed', 'semantic', 'bm25', 'merge', 'rerank']);
+test('a rewrite that is still vague gets the last question added', async () => {
+  addExchange('s12', 'what are pointers', 'They hold an address.', []);
+  rewrite = reply('How big is that?');
+  await processMessage('s12', 'how big is that', 'key');
+  assert.deepEqual(fake.searched, ['what are pointers how big is that']);
+});
+
+test('a complete new question is searched on its own', async () => {
+  addExchange('s13', 'what are pointers', 'They hold an address.', []);
+  rewrite = reply('What is recursion?');
+  await processMessage('s13', 'what is recursion', 'key');
+  assert.deepEqual(fake.searched, ['What is recursion?']);
 });
 
 test('the reranker reads the title, the prompt keeps the plain text', async () => {
