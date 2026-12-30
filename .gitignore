@@ -1,7 +1,7 @@
 node_modules/
 dist/
 .env
-server/data/*.json
+server/data/
 test-captions.js
 test-upload.js
 test-pdf.js

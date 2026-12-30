@@ -1,10 +1,15 @@
 import { marked } from 'marked';
+import DOMPurify from 'dompurify';
 
-// Configure marked for safe rendering
 marked.setOptions({
   breaks: true,
   gfm: true,
 });
+
+// marked lets raw HTML through, and replies can echo text from captions or files
+function renderMarkdown(text) {
+  return DOMPurify.sanitize(marked.parse(text));
+}
 
 // ===== STATE =====
 const state = {
@@ -1509,7 +1514,7 @@ async function sendMessage() {
 
     function renderFinalMarkdown() {
       if (!fullResponse) return;
-      contentEl.innerHTML = marked.parse(fullResponse);
+      contentEl.innerHTML = renderMarkdown(fullResponse);
       scrollToBottom();
     }
 
@@ -1643,7 +1648,7 @@ function appendMessage(role, content) {
   div.innerHTML = `
     <div class="message-avatar">${avatar}</div>
     <div class="message-content">
-      <div class="message-text">${content ? marked.parse(content) : ''}</div>
+      <div class="message-text">${content ? renderMarkdown(content) : ''}</div>
     </div>
   `;
 

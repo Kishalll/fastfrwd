@@ -1,5 +1,4 @@
 import express from 'express';
-import cors from 'cors';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -31,8 +30,21 @@ if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 
 const app = express();
 
-app.use(cors());
+// The server adds the saved API key by itself, so only local pages may call it
+app.use((req, res, next) => {
+  const { origin } = req.headers;
+  if (!origin || isLocalOrigin(origin)) return next();
+  res.status(403).json({ error: 'Requests from other sites are not allowed' });
+});
 app.use(express.json({ limit: '50mb' }));
+
+function isLocalOrigin(origin) {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
 
 function upsertEnvKey(filePath, key, value) {
   const line = `${key}=${value}`;
@@ -180,6 +192,6 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🚀 FastFrwd server running on http://localhost:${PORT}\n`);
 });
