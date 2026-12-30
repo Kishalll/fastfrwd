@@ -166,21 +166,34 @@ function prepare(id) {
   return { cwd: work, env: { ...env, ...agent.env?.(folder(id)) } };
 }
 
-function start(id, args) {
-  const child = spawn(agents[id].command, args, { ...prepare(id), stdio: ['pipe', 'pipe', 'ignore'] });
+function track(child) {
   runningAgents.add(child);
   child.on('close', () => runningAgents.delete(child));
+}
+
+function start(id, args) {
+  const child = spawn(agents[id].command, args, { ...prepare(id), stdio: ['pipe', 'pipe', 'ignore'] });
+  track(child);
   child.stdin.on('error', () => {}); // reported by the exit
   return child;
 }
 
 /**
- * Tools that are installed, with the models they offer
+ * Tools that are installed, with the models they offer.
+ * Checked once, when the server starts. A newly installed tool shows up after a restart.
  */
-export async function listAgents() {
+let installed;
+export function listAgents() {
+  installed ??= findAgents();
+  return installed;
+}
+
+async function findAgents() {
   const found = await Promise.all(Object.entries(agents).map(async ([id, agent]) => {
     try {
-      const { stdout } = await promisify(execFile)(agent.command, agent.modelArgs, { ...prepare(id), timeout: 20000 });
+      const check = promisify(execFile)(agent.command, agent.modelArgs, { ...prepare(id), timeout: 20000 });
+      track(check.child);
+      const { stdout } = await check;
       return { id, name: agent.name, models: agent.readModels(stdout).filter(model => agent.allowedModel.test(model)) };
     } catch {
       return null; // not installed

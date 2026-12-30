@@ -9,6 +9,7 @@ import playlistRoutes from './routes/playlist.js';
 import uploadRoutes from './routes/upload.js';
 import chatRoutes from './routes/chat.js';
 import mcpRoutes from './routes/mcp.js';
+import { listAgents } from './services/agents.js';
 
 dotenv.config();
 
@@ -212,6 +213,11 @@ app.get('/api/health', (req, res) => {
 
 // Ctrl+C or a closed terminal: exit properly, which also stops the AI tools
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit());
+
+// The page opens once this is done, so its "Answer with" menu is complete from the start
+console.log('Checking which AI tools are installed...');
+const tools = await listAgents();
+console.log(`Found: ${tools.map(tool => tool.name).join(', ') || 'none, NVIDIA answers'}`);
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🚀 FastFrwd server running on http://localhost:${PORT}\n`);

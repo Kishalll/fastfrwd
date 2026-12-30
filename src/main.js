@@ -137,7 +137,7 @@ async function init() {
   initSourcePanelAccessibility();
   switchTab('playlist');
   await restoreChat();
-  loadEngines(); // takes a few seconds, nothing waits for it
+  await loadEngines();
 
   // Check if server has a working API key configured in .env
   try {
