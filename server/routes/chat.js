@@ -3,7 +3,7 @@
  */
 
 import { Router } from 'express';
-import { processMessage, addAssistantMessage, clearConversation, getConversationStats } from '../services/ragEngine.js';
+import { processMessage, addExchange, clearConversation, getConversationStats } from '../services/ragEngine.js';
 
 const router = Router();
 
@@ -33,6 +33,7 @@ router.post('/message', async (req, res) => {
 
     // Stream the LLM response
     let fullResponse = '';
+    let buffer = '';
     const decoder = new TextDecoder();
 
     const reader = stream.getReader();
@@ -41,8 +42,9 @@ router.post('/message', async (req, res) => {
       const { done, value } = await reader.read();
       if (done) break;
 
-      const text = decoder.decode(value, { stream: true });
-      const lines = text.split('\n').filter(line => line.trim());
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop(); // may be cut mid-line, finish it with the next chunk
 
       for (const line of lines) {
         if (line.startsWith('data: ')) {
@@ -63,8 +65,7 @@ router.post('/message', async (req, res) => {
       }
     }
 
-    // Save the full response to conversation history
-    addAssistantMessage(sessionId, fullResponse);
+    addExchange(sessionId, message, fullResponse);
 
     // Send completion event
     res.write(`event: done\ndata: ${JSON.stringify({ fullLength: fullResponse.length })}\n\n`);

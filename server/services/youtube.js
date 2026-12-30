@@ -158,13 +158,24 @@ export async function getVideoTranscript(videoId) {
   };
 }
 
+function cleanCaptionLine(line) {
+  return line
+    .replace(/<[^>]+>/g, '')       // strip HTML/VTT tags
+    .replace(/\{[^}]+\}/g, '')     // strip SRT formatting
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+}
+
 /**
  * Parse VTT or SRT subtitle content into text segments
  */
-function parseSubtitleFile(content) {
+export function parseSubtitleFile(content) {
   const segments = [];
   let fullText = '';
-  const seen = new Set(); // deduplicate repeated lines
+  let lastLine = '';
 
   // Split into blocks
   const blocks = content.split(/\n\n+/);
@@ -197,20 +208,17 @@ function parseSubtitleFile(content) {
           : `${m}:${String(s).padStart(2, '0')}`;
       }
 
-      // Clean text: remove VTT tags and formatting
+      // Auto-captions scroll, so each line shows up again in the next cues
       const text = textLines
-        .join(' ')
-        .replace(/<[^>]+>/g, '')       // strip HTML/VTT tags
-        .replace(/\{[^}]+\}/g, '')     // strip SRT formatting
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&nbsp;/g, ' ')
-        .trim();
+        .map(cleanCaptionLine)
+        .filter((line) => {
+          if (!line || line === lastLine) return false;
+          lastLine = line;
+          return true;
+        })
+        .join(' ');
 
-      // Deduplicate (auto-captions often repeat lines)
-      if (text && !seen.has(text)) {
-        seen.add(text);
+      if (text) {
         segments.push({ timestamp, text });
         fullText += text + ' ';
       }

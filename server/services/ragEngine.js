@@ -47,14 +47,7 @@ export function getConversation(sessionId) {
 export async function processMessage(sessionId, userMessage, apiKey) {
   const conversation = getConversation(sessionId);
 
-  // 1. Add user message to history
-  conversation.messages.push({
-    role: 'user',
-    content: userMessage,
-    timestamp: new Date().toISOString(),
-  });
-
-  // 2. Retrieve relevant context from vector store
+  // 1. Retrieve relevant context from vector store
   let contextText = '';
   let retrievedSources = [];
 
@@ -110,7 +103,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
     }
   }
 
-  // 3. Build the augmented messages array
+  // 2. Build the augmented messages array
   const messages = [
     { role: 'system', content: SYSTEM_PROMPT },
   ];
@@ -136,8 +129,9 @@ export async function processMessage(sessionId, userMessage, apiKey) {
       content: msg.content,
     });
   }
+  messages.push({ role: 'user', content: userMessage });
 
-  // 4. Stream the response
+  // 3. Stream the response
   const stream = await chatStream(messages, apiKey);
 
   return {
@@ -148,15 +142,15 @@ export async function processMessage(sessionId, userMessage, apiKey) {
 }
 
 /**
- * Add assistant response to conversation history
+ * Save a question and its reply. Called once the reply is complete,
+ * so a failed question never ends up in the history.
  */
-export function addAssistantMessage(sessionId, content) {
-  const conversation = getConversation(sessionId);
-  conversation.messages.push({
-    role: 'assistant',
-    content,
-    timestamp: new Date().toISOString(),
-  });
+export function addExchange(sessionId, question, reply) {
+  const timestamp = new Date().toISOString();
+  getConversation(sessionId).messages.push(
+    { role: 'user', content: question, timestamp },
+    { role: 'assistant', content: reply, timestamp },
+  );
 }
 
 /**
