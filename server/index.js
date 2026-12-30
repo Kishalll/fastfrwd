@@ -8,6 +8,7 @@ import { checkKey, isKeyRejected } from './services/nvidia.js';
 import playlistRoutes from './routes/playlist.js';
 import uploadRoutes from './routes/upload.js';
 import chatRoutes from './routes/chat.js';
+import mcpRoutes from './routes/mcp.js';
 
 dotenv.config();
 
@@ -196,6 +197,7 @@ app.delete('/api/config/api-key', (req, res) => {
 app.use('/api/playlist', playlistRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/mcp', mcpRoutes);
 
 // Config endpoint — tells frontend if key is configured and valid
 app.get('/api/config', async (req, res) => {

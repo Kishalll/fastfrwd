@@ -1,0 +1,106 @@
+import './temp-data.js';
+import './fake-services.js';
+import test, { before, after, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+
+const { default: chatRoutes } = await import('../routes/chat.js');
+const { default: mcpRoutes } = await import('../routes/mcp.js');
+const { agents, parseEngine, stopAgents } = await import('../services/agents.js');
+const { default: store } = await import('../services/vectorStore.js');
+
+const realFetch = globalThis.fetch;
+let server;
+let base;
+
+before(async () => {
+  mock.method(console, 'log', () => {}); // hide the timing lines
+  agents.opencode.command = process.execPath;
+  agents.opencode.args = [fileURLToPath(new URL('./fake-agent.js', import.meta.url))];
+  agents.opencode.silenceMs = 700;
+  globalThis.fetch = (url, options) => {
+    assert.ok(!String(url).includes('nvidia.com'), 'NVIDIA must not be called');
+    return realFetch(url, options);
+  };
+  for (const [id, text] of Object.entries({ pointers: 'pointers hold an address', loops: 'loops repeat code' })) {
+    store.addSource(id, { type: 'video', name: id }, [
+      { id: `${id}_chunk_0`, text, metadata: { sourceId: id, sourceName: id, sourceType: 'video', videoId: id, timestamp: '1:02' } },
+    ], [[1, 0]]);
+  }
+  const app = express();
+  app.use(express.json());
+  app.use('/chat', chatRoutes);
+  app.use('/mcp', mcpRoutes);
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  process.env.PORT = server.address().port; // where the agent finds the library
+});
+after(() => { stopAgents(); globalThis.fetch = realFetch; server.closeAllConnections(); server.close(); });
+
+async function ask(message, extra = {}) {
+  const res = await realFetch(`${base}/chat/message`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: message, message, engine: 'opencode:opencode/some-free', ...extra }),
+  });
+  const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, type, data]) => [type, JSON.parse(data)]);
+  const last = (type) => events.findLast(([t]) => t === type)?.[1];
+  return {
+    answer: events.filter(([t]) => t === 'token').map(([, d]) => d.token).join(''),
+    sources: last('sources')?.map((s) => s.source),
+    error: last('error')?.message,
+  };
+}
+
+test('an AI tool answers in the chat, without an NVIDIA key', async () => {
+  assert.deepEqual(await ask('explain pointers'), { answer: 'Hello from opencode/some-free [S1]', sources: ['pointers'], error: undefined });
+});
+
+test('the tool can search again, and what it finds gets a badge', async () => {
+  const { answer, sources } = await ask('dig into pointers');
+  assert.equal(answer, 'Found [S2]');
+  assert.deepEqual(sources, ['loops']);
+});
+
+test('a second search stays inside the chosen source', async () => {
+  const { answer, sources } = await ask('dig into this', { sourceId: 'pointers' });
+  assert.equal(answer, 'Found [S1]');
+  assert.deepEqual(sources, ['pointers']);
+});
+
+test('the tool is refused anything else, and still finishes its answer', async () => {
+  assert.equal((await ask('forbidden thing')).answer, 'permission no, then the answer');
+});
+
+test('limits, crashes and silence give an error, and the next question works', async () => {
+  assert.match((await ask('hit the limit')).error, /OpenCode: Free usage limit reached/);
+  assert.match((await ask('please crash')).error, /OpenCode stopped/);
+  assert.match((await ask('please hang')).error, /OpenCode did not answer/);
+  assert.equal((await ask('pointers again')).answer, 'Hello from opencode/some-free [S1]');
+  await new Promise((resolve) => { setTimeout(resolve, 200); }); // the old processes have exited by now
+  assert.equal((await ask('pointers once more')).answer, 'Hello from opencode/some-free [S1]');
+});
+
+test('only free models from OpenCode itself are allowed', () => {
+  assert.deepEqual(parseEngine('opencode:opencode/flint-v1.1-free'), { id: 'opencode', model: 'opencode/flint-v1.1-free' });
+  for (const model of ['opencode/big-pickle', 'opencode-go/iceman-contributor-free', 'deepseek/deepseek-flash']) {
+    assert.equal(parseEngine(`opencode:${model}`), null, model);
+  }
+});
+
+test('an unknown engine is refused', async () => {
+  const res = await realFetch(`${base}/chat/message`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'x', message: 'hi', engine: 'rm -rf:x' }),
+  });
+  assert.equal(res.status, 400);
+});
+
+test('the library is only open while a question is being answered', async () => {
+  const res = await realFetch(`${base}/mcp/guess`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  assert.equal(res.status, 404);
+});

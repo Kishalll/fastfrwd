@@ -64,6 +64,8 @@ const els = {
   confirmAlt: $('#confirm-alt'),
   sourceFilterRow: $('#source-filter-row'),
   sourceFilter: $('#source-filter'),
+  engineRow: $('#engine-row'),
+  engine: $('#engine'),
   settingsClose: $('#settings-close'),
   settingsBackHome: $('#settings-back-home'),
   settingsApiKeyInput: $('#settings-api-key-input'),
@@ -135,6 +137,7 @@ async function init() {
   initSourcePanelAccessibility();
   switchTab('playlist');
   await restoreChat();
+  loadEngines(); // takes a few seconds, nothing waits for it
 
   // Check if server has a working API key configured in .env
   try {
@@ -164,6 +167,24 @@ async function init() {
 
   showApp();
   showApiKeyPrompt('Could not verify the server API key. Start the backend, then try again.', true);
+}
+
+// AI tools on this computer that can answer instead of NVIDIA
+async function loadEngines() {
+  try {
+    const { agents } = await (await fetch('/api/chat/engines')).json();
+    if (agents.length === 0) return;
+
+    els.engine.replaceChildren(new Option('NVIDIA', ''), ...agents.map((agent) => {
+      const group = document.createElement('optgroup');
+      group.label = agent.name;
+      group.append(...agent.models.map((model) => new Option(model, `${agent.id}:${model}`)));
+      return group;
+    }));
+    const saved = localStorage.getItem('engine') || '';
+    els.engine.value = [...els.engine.options].some((o) => o.value === saved) ? saved : '';
+    els.engineRow.style.display = '';
+  } catch (e) { /* NVIDIA still works */ }
 }
 
 async function restoreChat() {
@@ -497,6 +518,7 @@ function setupEventListeners() {
   if (els.settingsClearSources) els.settingsClearSources.addEventListener('click', clearAllSourcesFromSettings);
   if (els.confirmCancel) els.confirmCancel.addEventListener('click', () => closeConfirmDialog(false));
   if (els.confirmAccept) els.confirmAccept.addEventListener('click', () => closeConfirmDialog(true));
+  els.engine.addEventListener('change', () => localStorage.setItem('engine', els.engine.value));
   els.confirmAlt.addEventListener('click', () => closeConfirmDialog('alt'));
   if (els.settingsClearChat) {
     els.settingsClearChat.addEventListener('click', async () => {
@@ -1494,7 +1516,7 @@ function addFileItem(filename, status, info) {
 async function sendMessage() {
   const message = els.chatInput.value.trim();
   if (!message || state.isStreaming) return;
-  if (!requireApiKey('Add API key in Settings before sending a message.')) return;
+  if (!els.engine.value && !requireApiKey('Add API key in Settings before sending a message.')) return;
 
   state.isStreaming = true;
   els.sendBtn.disabled = true;
@@ -1512,7 +1534,7 @@ async function sendMessage() {
     const response = await fetch('/api/chat/message', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey, sourceId: els.sourceFilter.value }),
+      body: JSON.stringify({ message, sessionId: state.sessionId, apiKey: state.apiKey, sourceId: els.sourceFilter.value, engine: els.engine.value }),
     });
 
     if (!response.ok) {

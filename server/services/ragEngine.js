@@ -4,6 +4,7 @@
  */
 
 import { chatStream, chatComplete } from './nvidia.js';
+import { askAgent } from './agents.js';
 import { embedQuery, rerank } from './localModels.js';
 import { bm25Search, mergeRankings } from './search.js';
 import { withTitle } from './indexer.js';
@@ -82,6 +83,7 @@ export async function toSearchQuestion(history, userMessage, apiKey) {
   // Enough to find the topic when the model cannot help
   const lastQuestion = history.findLast(m => m.role === 'user').content;
   const both = `${lastQuestion} ${userMessage}`;
+  if (!apiKey) return both;
 
   const chat = history.slice(-4).map(m => `${m.role}: ${m.content.slice(0, 1000)}`).join('\n\n');
   try {
@@ -151,13 +153,18 @@ export async function findPassages(question, lap = () => {}, sourceId) {
   }
 }
 
+export function describePassage({ metadata, text }, number) {
+  return `[S${number}] ${sourceLabel(metadata.sourceType, metadata.sourceName)}\n${text}`;
+}
+
 const sourceLabel = (type, name) => `${type === 'video' ? 'Video' : 'File'} "${name}"`;
 
 /**
- * Process a user message through the RAG pipeline. Pass a sourceId to search only that source.
+ * Process a user message through the RAG pipeline. Pass a sourceId to search only that source,
+ * and an agent to have an AI tool on this computer write the answer.
  * Returns a readable stream of the AI response
  */
-export async function processMessage(sessionId, userMessage, apiKey, sourceId) {
+export async function processMessage(sessionId, userMessage, apiKey, sourceId, agent) {
   const conversation = getConversation(sessionId);
 
   // 1. Retrieve relevant context from vector store
@@ -168,11 +175,11 @@ export async function processMessage(sessionId, userMessage, apiKey, sourceId) {
   const asksForSourceList = /\b(source|sources|what can you access|available sources|knowledge base|what do you have)\b/i.test(userMessage);
 
   if (vectorStore.size > 0) {
-    const question = await toSearchQuestion(conversation.messages, userMessage, apiKey);
+    const question = await toSearchQuestion(conversation.messages, userMessage, agent ? null : apiKey);
     lap('rewrite');
     passages = await findPassages(question, lap, sourceId);
 
-    contextText = passages.map((p, i) => `[S${i + 1}] ${sourceLabel(p.metadata.sourceType, p.metadata.sourceName)}\n${p.text}`).join('\n\n---\n\n');
+    contextText = passages.map((p, i) => describePassage(p, i + 1)).join('\n\n---\n\n');
 
     if (asksForSourceList) {
       const allSources = vectorStore.getSources();
@@ -216,7 +223,7 @@ export async function processMessage(sessionId, userMessage, apiKey, sourceId) {
   messages.push({ role: 'user', content: userMessage });
 
   // 3. Stream the response
-  const stream = await chatStream(messages, apiKey);
+  const stream = agent ? askAgent(agent, messages, { passages, sourceId }) : await chatStream(messages, apiKey);
 
   return {
     stream,

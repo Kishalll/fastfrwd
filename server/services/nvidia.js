@@ -46,11 +46,34 @@ export async function checkKey(apiKey) {
 
 /**
  * Chat completion with streaming via SSE
- * Returns a ReadableStream of tokens
+ * Returns the answer piece by piece
  */
 export async function chatStream(messages, apiKey) {
   const response = await request({ messages, stream: true, max_tokens: 4096, top_p: 0.9 }, apiKey);
-  return response.body;
+  return readTokens(response.body);
+}
+
+async function* readTokens(body) {
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop(); // may be cut mid-line, finish it with the next chunk
+
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      const data = line.slice(6).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const token = JSON.parse(data).choices?.[0]?.delta?.content;
+        if (token) yield token;
+      } catch {
+        // Skip unparseable chunks
+      }
+    }
+  }
 }
 
 /**

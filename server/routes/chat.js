@@ -4,6 +4,7 @@
 
 import { Router } from 'express';
 import vectorStore from '../services/vectorStore.js';
+import { parseEngine, listAgents } from '../services/agents.js';
 import { processMessage, citedSources, addExchange, getConversation, clearConversation, getConversationStats } from '../services/ragEngine.js';
 
 const router = Router();
@@ -11,14 +12,17 @@ const router = Router();
 /**
  * POST /api/chat/message
  * Send a message and receive a streaming response
- * Body: { message, sessionId, apiKey, sourceId? }
+ * Body: { message, sessionId, apiKey, sourceId?, engine? }
+ * engine is "opencode:some/model" for an AI tool on this computer, NVIDIA answers without it
  */
 router.post('/message', async (req, res) => {
-  const { message, sessionId, apiKey, sourceId } = req.body;
+  const { message, sessionId, apiKey, sourceId, engine } = req.body;
+  const agent = engine ? parseEngine(engine) : null;
 
   if (!message) return res.status(400).json({ error: 'Message is required' });
   if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
-  if (!apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
+  if (engine && !agent) return res.status(400).json({ error: 'Unknown AI tool' });
+  if (!agent && !apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
 
   if (sourceId && !vectorStore.hasSource(sourceId)) {
     return res.status(404).json({ error: 'That source is no longer loaded. Pick another one or ask all sources.' });
@@ -34,41 +38,13 @@ router.post('/message', async (req, res) => {
   const elapsed = () => Math.round(performance.now() - startedAt);
 
   try {
-    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey, sourceId);
+    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey, sourceId, agent);
 
-    // Stream the LLM response
     let fullResponse = '';
-    let buffer = '';
-    const decoder = new TextDecoder();
-
-    const reader = stream.getReader();
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop(); // may be cut mid-line, finish it with the next chunk
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6).trim();
-          if (data === '[DONE]') continue;
-
-          try {
-            const parsed = JSON.parse(data);
-            const token = parsed.choices?.[0]?.delta?.content;
-            if (token) {
-              timings.firstWord ??= elapsed();
-              fullResponse += token;
-              res.write(`event: token\ndata: ${JSON.stringify({ token })}\n\n`);
-            }
-          } catch (e) {
-            // Skip unparseable chunks
-          }
-        }
-      }
+    for await (const token of stream) {
+      timings.firstWord ??= elapsed();
+      fullResponse += token;
+      res.write(`event: token\ndata: ${JSON.stringify({ token })}\n\n`);
     }
 
     // Known only now: the sources the answer cited
@@ -87,6 +63,14 @@ router.post('/message', async (req, res) => {
   }
 
   res.end();
+});
+
+/**
+ * GET /api/chat/engines
+ * AI tools on this computer that can write answers instead of NVIDIA
+ */
+router.get('/engines', async (req, res) => {
+  res.json({ agents: await listAgents() });
 });
 
 /**

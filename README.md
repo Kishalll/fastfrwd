@@ -23,6 +23,8 @@ npm start
 
 Search runs on ur own computer. The first video or file u add downloads the search models once (about 60 MB).
 
+If u have [OpenCode](https://opencode.ai) installed, u can pick one of its free models in the "Answer with" menu instead of NVIDIA. Ur question and the matching parts of ur videos and files are sent to that model. Some free models use that data to improve themselves.
+
 **NOTE** - This is still under development . Feel free to Report bugs or Suggest a feature by Starting a [new discussion](https://github.com/Kishalll/fastfrwd/discussions)!
 
 ### Dev Notes:
