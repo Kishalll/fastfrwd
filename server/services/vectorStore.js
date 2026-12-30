@@ -76,18 +76,19 @@ export class VectorStore {
   }
 
   /**
-   * All chunks, or only those of one source
+   * All chunks, or only those of the given sources
    */
-  list(sourceId) {
+  list(sourceIds) {
+    const wanted = sourceIds && new Set(sourceIds);
     return Array.from(this.store, ([id, chunk]) => ({ id, ...chunk }))
-      .filter((chunk) => !sourceId || chunk.metadata.sourceId === sourceId);
+      .filter((chunk) => !wanted || wanted.has(chunk.metadata.sourceId));
   }
 
   /**
    * Search for the top-K most similar chunks to a query embedding
    */
-  search(queryEmbedding, topK = 8, sourceId) {
-    return this.list(sourceId)
+  search(queryEmbedding, topK = 8, sourceIds) {
+    return this.list(sourceIds)
       .map(({ embedding, ...chunk }) => ({ ...chunk, similarity: cosineSimilarity(queryEmbedding, embedding) }))
       .sort((a, b) => b.similarity - a.similarity)
       .slice(0, topK);

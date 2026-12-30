@@ -142,7 +142,7 @@ Never write that something is not in the sources unless you searched for it with
   history: ['conversations', 'brain'].map(name => join('home', '.gemini', 'antigravity-cli', name)),
 };
 
-// Library access for the question being answered: secret -> { passages, sourceId }
+// Library access for the question being answered: secret -> { passages, sourceIds }
 export const openLibraries = new Map();
 const connections = new Map();
 export const runningAgents = new Set(); // every process we started

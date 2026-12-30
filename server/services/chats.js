@@ -10,7 +10,7 @@ const DIR = join(DATA_DIR, 'chats');
 const TITLE_LENGTH = 100;
 const PREVIEW_LENGTH = 140;
 
-const chats = new Map(); // id -> { id, createdAt, updatedAt, mode, messages }
+const chats = new Map(); // id -> { id, sessionId, createdAt, updatedAt, mode, messages }
 
 for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.json')) : []) {
   try {
@@ -32,9 +32,9 @@ export function getConversation(id) {
  * Save a question and its reply. Called once the reply is complete,
  * so a failed question never ends up in the history.
  */
-export function addExchange(id, question, reply, sources, mode) {
+export function addExchange(id, question, reply, sources, mode, sessionId) {
   const timestamp = new Date().toISOString();
-  const chat = chats.get(id) || { id, createdAt: timestamp, messages: [] };
+  const chat = chats.get(id) || { id, sessionId, createdAt: timestamp, messages: [] };
   chat.updatedAt = timestamp;
   chat.mode = mode;
   chat.messages.push(
@@ -66,10 +66,11 @@ function toPreview(answer) {
 }
 
 /**
- * All chats for the list, last used first
+ * The chats of one session for the list, last used first
  */
-export function listChats() {
+export function listChats(sessionId) {
   return [...chats.values()]
+    .filter((chat) => chat.sessionId === sessionId)
     .map(({ id, updatedAt, mode, messages }) => ({
       id, updatedAt, mode, title: messages[0].content.slice(0, TITLE_LENGTH), preview: toPreview(messages[1].content),
     }))
@@ -80,4 +81,8 @@ export function deleteChat(id) {
   if (!chats.has(id)) return false;
   fs.rmSync(filePath(id), { force: true });
   return chats.delete(id);
+}
+
+export function deleteChatsOf(sessionId) {
+  for (const { id } of listChats(sessionId)) deleteChat(id);
 }

@@ -6,20 +6,21 @@ import fs from 'node:fs';
 import express from 'express';
 import { fake, resetFake } from './fake-models.js';
 
-const { default: playlistRoutes } = await import('../routes/playlist.js');
-const { default: uploadRoutes } = await import('../routes/upload.js');
+const { default: sessionRoutes } = await import('../routes/sessions.js');
+const { createSession } = await import('../services/sessions.js');
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 let server;
+let root;
 let base;
 
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use('/playlist', playlistRoutes);
-  app.use('/upload', uploadRoutes);
+  app.use('/sessions', sessionRoutes);
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
-  base = `http://127.0.0.1:${server.address().port}`;
+  root = `http://127.0.0.1:${server.address().port}/sessions`;
+  base = `${root}/${createSession('Test').id}`;
 });
 
 after(() => {
@@ -40,7 +41,7 @@ const post = (path, signal) => fetch(base + path, {
   body: JSON.stringify({ url: 'x' }),
   signal,
 });
-const clear = () => fetch(`${base}/playlist/clear`, { method: 'DELETE' });
+const clear = () => fetch(`${root}/sources`, { method: 'DELETE' });
 const get = async (path) => (await fetch(base + path)).json();
 const indexed = async () => (await get('/playlist/sources')).sources.map((s) => s.name).sort();
 const statuses = async () => Object.fromEntries(

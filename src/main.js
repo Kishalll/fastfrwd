@@ -15,7 +15,10 @@ function renderMarkdown(text) {
 // ===== STATE =====
 const state = {
   apiKey: '',
-  sessionId: localStorage.getItem('session_id') || crypto.randomUUID(),
+  session: null, // the open one: { id, name, ... }
+  isDraft: false, // the New session page decides which session is open, none before its first source
+  creating: null,
+  chatId: null,
   isStreaming: false,
   isPlaylistProcessing: false,
   playlistPaused: false,
@@ -35,7 +38,6 @@ const state = {
   },
   agents: [], // AI tools on this computer
 };
-localStorage.setItem('session_id', state.sessionId);
 let sourceSyncTimer = null;
 
 // ===== DOM REFS =====
@@ -44,11 +46,24 @@ const $$ = (sel) => document.querySelectorAll(sel);
 
 const els = {
   newChat: $('#new-chat'),
+  newSession: $('#new-session'),
+  sessionTitle: $('#session-title'),
+  sessionList: $('#session-list'),
+  sessionsStatus: $('#sessions-status'),
+  sessionName: $('#session-name'),
+  newPlaylistUrl: $('#new-playlist-url'),
+  newAddPlaylist: $('#new-add-playlist'),
+  newUpload: $('#new-upload'),
+  startChat: $('#start-chat'),
+  startHint: $('#start-hint'),
+  sideChats: $('#side-chats'),
+  sourcesOwner: $('#sources-owner'),
+  pastTitle: $('#past-title'),
+  rename: $('#rename'),
+  renameInput: $('#rename-input'),
   messages: $('#messages'),
   sideSources: $('#side-sources'),
   seeAll: $('#see-all'),
-  chatSlot: $('#chat-slot'),
-  startSlot: $('#start-slot'),
   starters: $('#starters'),
   askForm: $('#ask-form'),
   chatInput: $('#chat-input'),
@@ -57,16 +72,8 @@ const els = {
   sourceFilter: $('#source-filter'),
   engine: $('#engine'),
   mode: $('#mode'),
-  modeHint: $('#mode-hint'),
-  keyReady: $('#key-ready'),
   keyMissing: $('#key-missing'),
-  apiKeyInput: $('#api-key-input'),
-  apiKeySave: $('#api-key-save'),
-  apiHint: $('#api-hint'),
   sourcesReady: $('#sources-ready'),
-  startPlaylistUrl: $('#start-playlist-url'),
-  startAddPlaylist: $('#start-add-playlist'),
-  startUpload: $('#start-upload'),
   playlistUrl: $('#playlist-url'),
   loadPlaylist: $('#load-playlist'),
   cancelPlaylist: $('#cancel-playlist'),
@@ -88,7 +95,6 @@ const els = {
   settingsSaveKey: $('#settings-save-key'),
   settingsDeleteKey: $('#settings-delete-key'),
   settingsClearSources: $('#settings-clear-sources'),
-  clearText: $('#clear-text'),
   proof: $('#proof'),
   proofSource: $('#proof-source'),
   proofText: $('#proof-text'),
@@ -116,7 +122,8 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-const VIEWS = { chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
+const VIEWS = { sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
+const IN_SESSION = ['chat', 'sources', 'past-chats'];
 const SIDE_SOURCES = 8;
 const LONG_QUESTION = 160; // longer ones are not written by hand
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
@@ -138,7 +145,6 @@ const MODE_NOTES = {
 // ===== INIT =====
 async function init() {
   setupEventListeners();
-  await Promise.all([showChat(state.sessionId), loadChats()]).catch(() => {}); // server not ready yet
   await loadEngines();
 
   let problem = 'Could not reach the FastFrwd server. Start it, then reload this page.';
@@ -149,42 +155,236 @@ async function init() {
   } catch (e) { /* server not ready yet */ }
 
   syncApiKeyDependentUI();
-  showView();
-  await refreshKnowledgeAndSnapshots(true);
+  await showView();
   if (problem) showApiKeyPrompt(problem);
 }
 
 // ===== PAGES =====
-function showView() {
-  const name = Object.hasOwn(VIEWS, location.hash.slice(1)) ? location.hash.slice(1) : 'chat';
-  const isStart = name === 'chat' && !els.messages.childElementCount;
-  const shown = isStart ? 'start' : name;
+async function showView() {
+  const asked = location.hash.slice(1);
+  const name = Object.hasOwn(VIEWS, asked) ? asked : 'sessions';
+  // Reloaded, or came back from the New session page
+  if (IN_SESSION.includes(name) && !state.session) return reopenSession();
+  if (name === 'new-session' && state.isStreaming) return go('chat');
+  if (name === 'new-session' && !state.isDraft) {
+    leaveSession();
+    state.isDraft = true;
+  }
+  if (IN_SESSION.includes(name)) state.isDraft = false;
 
-  for (const view of $$('.view')) view.hidden = view.id !== `view-${shown}`;
+  for (const view of $$('.view')) view.hidden = view.id !== `view-${name}`;
+  for (const el of $$('.in-session')) el.hidden = !IN_SESSION.includes(name);
+  $('#nav-app').hidden = IN_SESSION.includes(name);
   for (const link of $$('.top nav a')) {
-    if (link.hash === `#${shown}`) link.setAttribute('aria-current', 'page');
+    if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  document.title = isStart ? 'FastFrwd' : `${VIEWS[name]} - FastFrwd`;
+  document.title = `${VIEWS[name]} - FastFrwd`;
 
-  // One form for both places, so what is typed and picked stays
-  const slot = isStart ? els.startSlot : els.chatSlot;
-  if (name === 'chat' && els.askForm.parentElement !== slot) slot.append(els.askForm);
-  if (shown === 'chat') scrollToBottom();
-  if (shown === 'settings') refreshSettingsKeyStatus();
+  // The loading status shows on whichever page the sources are added from
+  const isNew = name === 'new-session';
+  (isNew ? $('#new-loading-slot') : $('#playlist-loading-slot')).append($('#playlist-loading'));
+  (isNew ? $('#new-loading-slot') : $('#upload-status-slot')).append(els.uploadStatus);
+
+  if (name === 'chat') scrollToBottom();
+  if (name === 'settings') refreshSettingsKeyStatus();
+  if (name === 'sessions' || name === 'settings') await loadSessions();
 }
 
 function go(name) {
   if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
   showView();
   window.scrollTo(0, 0);
-  $('.view:not([hidden])').focus();
+  $('.view:not([hidden])')?.focus();
+}
+
+// ===== SESSIONS =====
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.error) throw new Error(data.error || 'the server did not answer');
+  return data;
+}
+
+// Where the sources and chats of the open session live on the server
+const sessionUrl = (path = '') => `/api/sessions/${state.session.id}${path}`;
+
+function setSession(session) {
+  state.session = session;
+  localStorage.setItem('open_session', session.id);
+  showSessionName(session.name);
+}
+
+function showSessionName(name) {
+  state.session.name = name;
+  els.sessionTitle.textContent = name;
+  els.sourcesOwner.textContent = name;
+  els.pastTitle.textContent = `Past chats in ${name}`;
+}
+
+// Forget everything on the page about the open session. The server pauses what it was loading.
+function leaveSession() {
+  state.playlistAbortController?.abort();
+  clearTimeout(sourceSyncTimer);
+  Object.assign(state, {
+    session: null, isDraft: false, creating: null, isPlaylistProcessing: false, playlistPaused: false,
+    cancelPlaylistInFlight: false, playlistAbortController: null, playlistSnapshot: null, uploadSnapshot: null,
+  });
+  for (const el of [els.videoList, els.fileList, els.playlistStatus, els.uploadStatus, els.chatsStatus]) el.replaceChildren();
+  for (const field of [els.playlistUrl, els.newPlaylistUrl, els.sessionName]) field.value = '';
+  updatePlaylistControls();
+  updateKnowledgeStats([]);
+  switchToChat(crypto.randomUUID(), { messages: [] });
+}
+
+/**
+ * Open a session at one of its chats, or at the last used one
+ */
+async function openSession(id, chatId) {
+  const { session } = await api('POST', `/api/sessions/${encodeURIComponent(id)}/open`);
+  leaveSession();
+  setSession(session);
+  const [chats] = await Promise.all([loadChats(), refreshKnowledgeAndSnapshots(false)]);
+  if (state.session !== session) return;
+  const newest = chats[0]?.id;
+  if (chatId || newest) await showChat(chatId || newest).catch(() => newest && showChat(newest));
+}
+
+async function reopenSession() {
+  try {
+    await openSession(localStorage.getItem('open_session'), localStorage.getItem('chat_id'));
+  } catch (e) {
+    go('sessions');
+    return;
+  }
+  await showView();
+  maybeShowResumeModal();
+}
+
+// The New session page only creates one once there is something to put in it
+async function ensureSession() {
+  if (state.session) return;
+  state.creating ||= api('POST', '/api/sessions', { name: els.sessionName.value });
+  try {
+    const { session } = await state.creating;
+    if (!state.session) setSession(session);
+  } finally {
+    state.creating = null;
+  }
+}
+
+async function saveDraftName() {
+  const name = els.sessionName.value.trim();
+  if (!state.isDraft || !state.session || !name) return;
+  try {
+    const { session } = await api('PATCH', sessionUrl(), { name });
+    showSessionName(session.name);
+  } catch (err) {
+    setStatus(els.uploadStatus, `Could not save the name: ${err.message}`, 'error');
+  }
+}
+
+async function loadSessions() {
+  let sessions = [];
+  try {
+    ({ sessions } = await api('GET', '/api/sessions'));
+  } catch (err) {
+    setStatus(els.sessionsStatus, `Could not load your sessions: ${err.message}`, 'error');
+  }
+  els.settingsClearSources.disabled = !sessions.some(({ videos, files }) => videos + files > 0);
+  els.sessionList.replaceChildren(...sessions.map(sessionCard));
+
+  const add = document.createElement('li');
+  add.className = 'session-new';
+  add.innerHTML = '<a href="#new-session">Start a new session</a>';
+  els.sessionList.append(add);
+}
+
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const describeSources = ({ videos, files }) => [videos && plural(videos, 'video'), files && plural(files, 'file')].filter(Boolean).join(' and ');
+
+function sessionCard(session) {
+  const { id, name, updatedAt, chats } = session;
+  const card = document.createElement('li');
+  card.className = 'session-card';
+  card.innerHTML = `
+    <h2 class="hand"></h2>
+    <p class="holds"><span></span><br><span></span></p>
+    <p class="small"></p>
+    <div class="session-foot">
+      <button type="button" class="btn btn-primary" data-action="open">Open</button>
+      <span><button type="button" class="text-btn" data-action="rename">Rename</button><button type="button" class="text-btn" data-action="delete">Delete</button></span>
+    </div>
+  `;
+  card.querySelector('h2').textContent = name;
+  const [sources, count] = card.querySelectorAll('.holds span');
+  sources.textContent = describeSources(session) || 'No sources yet';
+  count.textContent = chats ? plural(chats, 'chat') : 'No chats yet';
+  card.querySelector('.small').textContent = `Last used ${whenText(updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`;
+  const actions = { open: openFromList, rename: renameFromList, delete: deleteFromList };
+  for (const button of card.querySelectorAll('button')) {
+    button.setAttribute('aria-label', `${button.textContent}: ${name}`);
+    button.addEventListener('click', async () => {
+      els.sessionsStatus.replaceChildren();
+      els.sessionList.inert = true; // one at a time
+      try {
+        await actions[button.dataset.action](session);
+      } catch (err) {
+        setStatus(els.sessionsStatus, `That did not work: ${err.message}`, 'error');
+      } finally {
+        els.sessionList.inert = state.isStreaming;
+      }
+    });
+  }
+  return card;
+}
+
+async function openFromList({ id }) {
+  // Still open: nothing to load again, and nothing that is loading gets interrupted
+  const isOpen = state.session?.id === id;
+  if (!isOpen) await openSession(id);
+  go('chat');
+  if (!isOpen) maybeShowResumeModal();
+}
+
+async function renameFromList({ id, name }) {
+  els.renameInput.value = name;
+  els.rename.returnValue = '';
+  els.rename.showModal();
+  els.renameInput.select();
+  await new Promise((resolve) => { els.rename.addEventListener('close', resolve, { once: true }); });
+  if (els.rename.returnValue !== 'save') return;
+  const { session } = await api('PATCH', `/api/sessions/${id}`, { name: els.renameInput.value });
+  if (state.session?.id === id) showSessionName(session.name);
+  await loadSessions();
+}
+
+async function deleteFromList(session) {
+  const holds = [describeSources(session), session.chats && plural(session.chats, 'chat')].filter(Boolean).join(' and ');
+  const confirmed = await showConfirmDialog({
+    title: 'Delete this session?',
+    message: holds ? `Its ${holds} are gone for good. Your other sessions stay.` : 'It is still empty. Your other sessions stay.',
+    detail: session.name,
+    confirmText: 'Delete session',
+  });
+  if (!confirmed) return;
+
+  await api('DELETE', `/api/sessions/${session.id}`);
+  if (state.session?.id === session.id) leaveSession();
+  await loadSessions();
+  setStatus(els.sessionsStatus, 'Session deleted.', 'success');
+  els.sessionList.inert = false;
+  els.sessionList.querySelector('button, a').focus(); // the button that had focus is gone
 }
 
 // AI tools on this computer that can answer instead of NVIDIA
 async function loadEngines() {
   try {
-    ({ agents: state.agents } = await (await fetch('/api/chat/engines')).json());
+    ({ agents: state.agents } = await (await fetch('/api/engines')).json());
   } catch (e) { /* NVIDIA still works */ }
 
   els.engine.replaceChildren(new Option('NVIDIA', ''), ...state.agents.map(({ id, name }) => new Option(name, id)));
@@ -235,13 +435,8 @@ async function refreshKnowledgeAndSnapshots(showResumePrompt) {
   if (showResumePrompt) maybeShowResumeModal();
 }
 
-// Asks for a key on the page that is open: on the start page itself, otherwise in Settings
+// Asks for a key where it can be pasted
 function showApiKeyPrompt(message) {
-  if (!$('#view-start').hidden) {
-    setApiHint(message, true);
-    els.apiKeyInput.focus();
-    return;
-  }
   go('settings');
   setStatus(els.settingsStatus, message, 'error');
   els.settingsApiKeyInput.focus();
@@ -456,10 +651,9 @@ function handleModalKeydown(event) {
 function maybeShowResumeModal() {
   const { pending: videos, canResume: hasVideos } = state.playlistSnapshot || {};
   const { pending: files, canResume: hasFiles } = state.uploadSnapshot || {};
-  const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const parts = [];
-  if (hasVideos) parts.push(count(videos.heldVideos + videos.pendingVideos, 'video'));
-  if (hasFiles) parts.push(count(files.heldFiles + files.pendingFiles, 'file'));
+  if (hasVideos) parts.push(plural(videos.heldVideos + videos.pendingVideos, 'video'));
+  if (hasFiles) parts.push(plural(files.heldFiles + files.pendingFiles, 'file'));
   if (parts.length === 0) return;
 
   const isOne = parts.length === 1 && parts[0].startsWith('1 ');
@@ -489,14 +683,14 @@ async function deferHeldJobs() {
 
   const requests = [];
   if (state.playlistSnapshot?.canResume) {
-    requests.push(fetch('/api/playlist/defer', {
+    requests.push(fetch(sessionUrl('/playlist/defer'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: state.apiKey }),
     }));
   }
   if (state.uploadSnapshot?.canResume) {
-    requests.push(fetch('/api/upload/defer', {
+    requests.push(fetch(sessionUrl('/upload/defer'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: state.apiKey }),
@@ -518,8 +712,6 @@ function setupEventListeners() {
   window.addEventListener('popstate', showView);
 
   // Keys
-  els.apiKeySave.addEventListener('click', saveApiKey);
-  els.apiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveApiKey(); });
   els.settingsSaveKey.addEventListener('click', saveSettingsApiKey);
   els.settingsApiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSettingsApiKey(); });
   els.settingsDeleteKey.addEventListener('click', deleteSettingsApiKey);
@@ -534,11 +726,13 @@ function setupEventListeners() {
   els.proofClose.addEventListener('click', () => els.proof.close());
   els.proof.addEventListener('click', (e) => { if (e.target === els.proof) els.proof.close(); }); // the backdrop
 
-  // Start page
-  els.startAddPlaylist.addEventListener('click', addPlaylistFromStart);
-  els.startPlaylistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPlaylistFromStart(); });
-  els.startUpload.addEventListener('click', () => els.fileInput.click());
-  els.starters.addEventListener('click', handleStarterPromptClick);
+  // Sessions
+  els.newSession.addEventListener('click', () => { state.isDraft = false; }); // always an empty form
+  els.sessionName.addEventListener('change', saveDraftName);
+  els.newAddPlaylist.addEventListener('click', loadPlaylist);
+  els.newPlaylistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadPlaylist(); });
+  els.newUpload.addEventListener('click', () => els.fileInput.click());
+  els.startChat.addEventListener('click', () => { go('chat'); els.chatInput.focus(); });
 
   // Playlist
   els.loadPlaylist.addEventListener('click', loadPlaylist);
@@ -565,19 +759,17 @@ function setupEventListeners() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
   els.chatInput.addEventListener('input', autoResizeTextarea);
-  els.engine.addEventListener('change', () => localStorage.setItem('engine', els.engine.value));
+  els.engine.addEventListener('change', () => {
+    localStorage.setItem('engine', els.engine.value);
+    syncApiKeyDependentUI();
+  });
   els.mode.addEventListener('change', showModeHint);
   els.sourceFilter.addEventListener('change', renderSideSources);
   els.sideSources.addEventListener('click', onSideSourceClick);
+  els.starters.addEventListener('click', handleStarterPromptClick);
   els.newChat.addEventListener('click', startNewChat);
+  els.sideChats.addEventListener('click', onChatListClick);
   els.chatList.addEventListener('click', onChatListClick);
-}
-
-function addPlaylistFromStart() {
-  els.playlistUrl.value = els.startPlaylistUrl.value;
-  els.startPlaylistUrl.value = '';
-  go('sources');
-  loadPlaylist();
 }
 
 function handleStarterPromptClick(event) {
@@ -594,11 +786,7 @@ function hasApiKey() {
 }
 
 function syncApiKeyDependentUI() {
-  els.keyReady.hidden = !hasApiKey();
-  els.keyMissing.hidden = hasApiKey();
-  $('.step-number').classList.toggle('done', hasApiKey());
-  const others = state.agents.map(({ name }) => name).join(', ');
-  setApiHint(`The key stays on this computer.${others ? ` No key? Pick one of these under "Answer with" instead: ${others}.` : ''}`);
+  els.keyMissing.hidden = hasApiKey() || Boolean(els.engine.value);
   renderAiList();
 }
 
@@ -655,27 +843,6 @@ async function removeApiKeyFromServer() {
   return data;
 }
 
-async function saveApiKey() {
-  const key = els.apiKeyInput.value.trim();
-  if (!key) {
-    setApiHint('Paste your NVIDIA key first.', true);
-    return;
-  }
-
-  els.apiKeySave.disabled = true;
-  setApiHint('Checking the key...');
-  try {
-    await saveApiKeyToServer(key);
-    state.apiKey = '__env__';
-    els.apiKeyInput.value = '';
-    syncApiKeyDependentUI();
-  } catch (err) {
-    setApiHint(err.message, true);
-  } finally {
-    els.apiKeySave.disabled = false;
-  }
-}
-
 async function saveSettingsApiKey() {
   const key = els.settingsApiKeyInput?.value.trim() || '';
   if (!key) {
@@ -730,11 +897,6 @@ function requireApiKey() {
   return false;
 }
 
-function setApiHint(message, isError = false) {
-  els.apiHint.textContent = message;
-  els.apiHint.classList.toggle('problem', isError);
-}
-
 // Rate limits and other errors must not ask for a new key
 function isApiKeyIssue(message) {
   return /API error \((401|403)\)|API key is required/i.test(String(message || ''));
@@ -749,10 +911,11 @@ function handleApiKeyFailure() {
 // ===== PLAYLIST LOADING =====
 async function loadPlaylist() {
   if (state.isPlaylistProcessing) return;
-  const url = els.playlistUrl.value.trim();
+  const field = $('#view-new-session').hidden ? els.playlistUrl : els.newPlaylistUrl;
+  const url = field.value.trim();
   if (!url) {
     setStatus(els.playlistStatus, 'Paste a YouTube playlist link first.', 'error');
-    els.playlistUrl.focus();
+    field.focus();
     return;
   }
 
@@ -763,11 +926,18 @@ async function loadPlaylist() {
       'This is not a playlist link. Open the playlist on YouTube and copy that link, it has "list=" in it.',
       'error'
     );
-    els.playlistUrl.focus();
+    field.focus();
     return;
   }
 
-  await streamPlaylistRequest('/api/playlist/load', { url: normalizedUrl, apiKey: state.apiKey });
+  try {
+    await ensureSession();
+  } catch (err) {
+    setStatus(els.playlistStatus, `Could not start the session: ${err.message}`, 'error');
+    return;
+  }
+  setStatus(els.playlistStatus, 'Looking up the videos...');
+  await streamPlaylistRequest('/playlist/load', { url: normalizedUrl, apiKey: state.apiKey });
 }
 
 function normalizePlaylistUrl(input) {
@@ -804,13 +974,14 @@ function normalizePlaylistUrl(input) {
 }
 
 async function resumePlaylist() {
-  return streamPlaylistRequest('/api/playlist/resume', { apiKey: state.apiKey });
+  return streamPlaylistRequest('/playlist/resume', { apiKey: state.apiKey });
 }
 
 async function resumeFiles() {
+  const { session } = state;
   try {
     setStatus(els.uploadStatus, 'Resuming paused file processing...');
-    const response = await fetch('/api/upload/resume', {
+    const response = await fetch(sessionUrl('/upload/resume'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: state.apiKey }),
@@ -820,6 +991,7 @@ async function resumeFiles() {
     if (!response.ok || data.error) {
       throw new Error(data.error || 'Could not resume paused files');
     }
+    if (state.session !== session) return;
 
     if (Array.isArray(data.items)) {
       data.items.forEach(item => hydrateFileItemFromSnapshot(item));
@@ -829,20 +1001,26 @@ async function resumeFiles() {
     await loadPendingSnapshots();
     await loadSources();
   } catch (err) {
+    if (state.session !== session) return;
     setStatus(els.uploadStatus, `Could not resume files: ${err.message}`, 'error');
     if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   }
 }
 
 async function loadPendingSnapshots() {
+  const { session } = state;
+  if (!session) return;
   try {
     const [playlistRes, uploadRes] = await Promise.all([
-      fetch('/api/playlist/pending'),
-      fetch('/api/upload/pending'),
+      fetch(sessionUrl('/playlist/pending')),
+      fetch(sessionUrl('/upload/pending')),
     ]);
 
-    state.playlistSnapshot = playlistRes.ok ? await playlistRes.json() : null;
-    state.uploadSnapshot = uploadRes.ok ? await uploadRes.json() : null;
+    const playlist = playlistRes.ok ? await playlistRes.json() : null;
+    const upload = uploadRes.ok ? await uploadRes.json() : null;
+    if (state.session !== session) return;
+    state.playlistSnapshot = playlist;
+    state.uploadSnapshot = upload;
 
     if (!state.playlistSnapshot?.canResume) {
       state.playlistPaused = false;
@@ -860,6 +1038,7 @@ async function loadPendingSnapshots() {
     updatePlaylistControls();
     hydratePendingStates();
   } catch {
+    if (state.session !== session) return;
     state.playlistSnapshot = null;
     state.uploadSnapshot = null;
     state.isPlaylistProcessing = false;
@@ -872,6 +1051,7 @@ function updatePlaylistControls() {
   const isProcessing = state.isPlaylistProcessing;
 
   els.loadPlaylist.disabled = isProcessing;
+  els.newAddPlaylist.disabled = isProcessing;
   els.cancelPlaylist.hidden = !isProcessing;
   els.cancelPlaylist.disabled = state.cancelPlaylistInFlight;
   els.cancelPlaylist.textContent = state.cancelPlaylistInFlight ? 'Pausing...' : 'Pause';
@@ -913,7 +1093,7 @@ async function cancelPlaylistProcessing() {
 
   try {
     setStatus(els.playlistStatus, 'Pausing...');
-    const response = await fetch('/api/playlist/defer', {
+    const response = await fetch(sessionUrl('/playlist/defer'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: state.apiKey }),
@@ -971,18 +1151,17 @@ async function retryPausedPlaylist() {
 }
 
 async function streamPlaylistRequest(endpoint, payload) {
-  const shouldClearList = endpoint === '/api/playlist/load' || endpoint === '/api/playlist/resume';
+  const { session } = state;
   let success = false;
   state.playlistPaused = false;
   state.isPlaylistProcessing = true;
   state.playlistAbortController = new AbortController();
   updatePlaylistControls();
 
-  if (shouldClearList) els.videoList.innerHTML = '';
-  els.playlistStatus.innerHTML = '';
+  els.videoList.innerHTML = '';
 
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch(sessionUrl(endpoint), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: state.playlistAbortController.signal,
@@ -1007,7 +1186,7 @@ async function streamPlaylistRequest(endpoint, payload) {
 
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done || state.session !== session) break;
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
@@ -1025,7 +1204,7 @@ async function streamPlaylistRequest(endpoint, payload) {
     }
     success = true;
   } catch (err) {
-    if (err?.name !== 'AbortError') {
+    if (err?.name !== 'AbortError' && state.session === session) {
       setStatus(els.playlistStatus, `Could not load this playlist: ${err.message}`, 'error');
       if (isApiKeyIssue(err.message)) {
         handleApiKeyFailure();
@@ -1033,6 +1212,7 @@ async function streamPlaylistRequest(endpoint, payload) {
     }
   }
 
+  if (state.session !== session) return false;
   state.playlistAbortController = null;
   state.isPlaylistProcessing = false;
   updatePlaylistControls();
@@ -1148,7 +1328,6 @@ function handleFileDrop(e) {
 
 function handleFileSelect(e) {
   const files = Array.from(e.target.files);
-  if (files.length > 0) go('sources');
   uploadFiles(files);
   e.target.value = '';
 }
@@ -1178,6 +1357,13 @@ async function uploadFiles(selected) {
   if (selected.length === 0) return;
   const { chosen: files, replace } = await resolveNameClashes(selected);
   if (files.length === 0) return;
+  try {
+    await ensureSession();
+  } catch (err) {
+    setStatus(els.uploadStatus, `Could not start the session: ${err.message}`, 'error');
+    return;
+  }
+  const { session } = state;
 
   // Show file items as pending
   files.forEach(f => addFileItem(f.name, 'pending'));
@@ -1189,12 +1375,13 @@ async function uploadFiles(selected) {
   files.forEach(f => formData.append('files', f));
 
   try {
-    const response = await fetch('/api/upload/files', {
+    const response = await fetch(sessionUrl('/upload/files'), {
       method: 'POST',
       body: formData,
     });
 
     const data = await response.json();
+    if (state.session !== session) return;
 
     if (data.error) {
       if (isApiKeyIssue(data.error)) {
@@ -1220,6 +1407,7 @@ async function uploadFiles(selected) {
     );
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
+    if (state.session !== session) return;
     if (isApiKeyIssue(err.message)) {
       handleApiKeyFailure();
     }
@@ -1293,16 +1481,15 @@ async function sendMessage() {
   live.className = 'text waiting';
   live.setAttribute('role', 'status');
   live.textContent = state.sources.length > 0 ? 'Searching your sources' : 'Thinking';
-  showView();
 
   let answer = '';
   try {
-    const response = await fetch('/api/chat/message', {
+    const response = await fetch(sessionUrl('/chat/message'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message,
-        sessionId: state.sessionId,
+        chatId: state.chatId,
         apiKey: state.apiKey,
         sourceId: els.sourceFilter.value,
         engine: pickedEngine(),
@@ -1483,8 +1670,8 @@ function showProof({ source, timestamp, text }) {
 
 // ===== SAVED CHATS =====
 function switchToChat(id, { messages, mode }) {
-  state.sessionId = id;
-  localStorage.setItem('session_id', id);
+  state.chatId = id;
+  if (state.session) localStorage.setItem('chat_id', id);
   els.mode.value = mode || '';
   showModeHint();
   els.messages.replaceChildren();
@@ -1492,16 +1679,26 @@ function switchToChat(id, { messages, mode }) {
     if (role === 'user') appendQuestion(content);
     else renderAnswer(appendAnswer(), content, sources);
   }
+  markOpenChat();
+}
+
+function markOpenChat() {
+  for (const button of els.sideChats.querySelectorAll('button')) {
+    if (button.dataset.chatId === state.chatId) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
 }
 
 function showModeHint() {
-  els.modeHint.textContent = MODE_NOTES[els.mode.value];
+  els.mode.title = MODE_NOTES[els.mode.value];
 }
 
 async function showChat(id) {
-  const response = await fetch(`/api/chat/history?sessionId=${encodeURIComponent(id)}`);
+  const { session } = state;
+  const response = await fetch(sessionUrl(`/chat/history?chatId=${encodeURIComponent(id)}`));
   if (!response.ok) throw new Error('the server did not answer');
-  switchToChat(id, await response.json());
+  const chat = await response.json();
+  if (state.session === session) switchToChat(id, chat);
 }
 
 function startNewChat() {
@@ -1511,7 +1708,9 @@ function startNewChat() {
 }
 
 async function loadChats() {
-  const { chats } = await (await fetch('/api/chat/chats')).json();
+  const { session } = state;
+  const { chats } = await (await fetch(sessionUrl('/chat/chats'))).json();
+  if (state.session !== session) return [];
   els.chatList.replaceChildren(...chats.map(({ id, title, preview, updatedAt, mode }) => {
     const card = document.createElement('li');
     card.className = 'chat-card';
@@ -1532,6 +1731,18 @@ async function loadChats() {
   add.className = 'chat-new';
   add.innerHTML = '<button type="button">Start a new chat</button>';
   els.chatList.append(add);
+
+  els.sideChats.replaceChildren(...chats.map(({ id, title }) => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.chatId = id;
+    button.textContent = title;
+    li.append(button);
+    return li;
+  }));
+  markOpenChat();
+  return chats;
 }
 
 function whenText(iso) {
@@ -1546,7 +1757,7 @@ function whenText(iso) {
 // Switching away while an answer is written would lose sight of it
 function lockChats(locked) {
   els.newChat.disabled = locked;
-  els.chatList.inert = locked;
+  for (const el of [els.chatList, els.sideChats, els.sessionList, els.newSession]) el.inert = locked;
 }
 
 async function onChatListClick(event) {
@@ -1554,6 +1765,13 @@ async function onChatListClick(event) {
   if (!button) return;
   if (button.closest('.chat-new')) {
     startNewChat();
+    return;
+  }
+
+  if (els.sideChats.contains(button)) {
+    await showChat(button.dataset.chatId).catch(() => {});
+    scrollToBottom();
+    els.chatInput.focus();
     return;
   }
 
@@ -1580,9 +1798,9 @@ async function removeChat(id, title) {
   });
   if (!confirmed) return;
 
-  const response = await fetch(`/api/chat/chats/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  const response = await fetch(sessionUrl(`/chat/chats/${encodeURIComponent(id)}`), { method: 'DELETE' });
   if (!response.ok && response.status !== 404) throw new Error('the chat could not be deleted');
-  if (id === state.sessionId) switchToChat(crypto.randomUUID(), { messages: [] });
+  if (id === state.chatId) switchToChat(crypto.randomUUID(), { messages: [] });
   await loadChats();
   setStatus(els.chatsStatus, 'Chat deleted.', 'success');
   els.chatList.querySelector('button').focus(); // the button that had focus is gone
@@ -1591,7 +1809,7 @@ async function removeChat(id, title) {
 async function clearAllSourcesFromSettings() {
   const confirmed = await showConfirmDialog({
     title: 'Remove all sources?',
-    message: `${countSources(state.sources)} will be removed. Your past chats and your key stay.`,
+    message: 'Every session loses its videos and files. Your past chats and your key stay.',
     confirmText: 'Remove all sources',
   });
   if (!confirmed) return;
@@ -1600,7 +1818,7 @@ async function clearAllSourcesFromSettings() {
   setStatus(els.settingsStatus, 'Removing all sources...');
 
   try {
-    const response = await fetch('/api/playlist/clear', { method: 'DELETE' });
+    const response = await fetch('/api/sessions/sources', { method: 'DELETE' });
     const raw = await response.text();
     let data = {};
     try {
@@ -1632,7 +1850,7 @@ async function clearAllSourcesFromSettings() {
   } catch (err) {
     setStatus(els.settingsStatus, `Could not remove the sources: ${err.message}`, 'error');
   } finally {
-    els.settingsClearSources.disabled = state.sources.length === 0;
+    await loadSessions();
   }
 }
 
@@ -1686,14 +1904,6 @@ function updateSourceFilter() {
   els.sourceFilterRow.hidden = state.sources.length < 2;
 }
 
-function countSources(sources) {
-  const count = (type, name) => {
-    const n = sources.filter((s) => s.type === type).length;
-    return n > 0 ? `${n} ${name}${n === 1 ? '' : 's'}` : '';
-  };
-  return [count('video', 'video'), count('file', 'file')].filter(Boolean).join(' and ');
-}
-
 // The list next to the chat. Clicking one asks about that source only.
 function renderSideSources() {
   const picked = els.sourceFilter.value;
@@ -1725,12 +1935,15 @@ function updateKnowledgeStats(sources) {
   state.sources = sources;
   updateSourceFilter();
   renderSideSources();
-  const count = countSources(sources);
+  const count = describeSources({
+    videos: sources.filter((s) => s.type === 'video').length,
+    files: sources.filter((s) => s.type === 'file').length,
+  });
   els.sourcesReady.hidden = !count;
   els.sourcesReady.textContent = `${count} ready. You can add more here.`;
   $$('.step-number')[1].classList.toggle('done', Boolean(count));
-  els.clearText.textContent = count ? `Removes ${count} from FastFrwd. Your past chats and your key stay.` : 'There is nothing to remove yet.';
-  els.settingsClearSources.disabled = !count;
+  els.startChat.disabled = !count;
+  els.startHint.hidden = Boolean(count);
 }
 
 function extractVideoIdFromSource(source) {
@@ -1868,10 +2081,11 @@ function onFileRowActionClick(event) {
 }
 
 async function retryPlaylistVideo(videoId, button) {
+  const { session } = state;
   button.disabled = true;
   try {
     setStatus(els.playlistStatus, 'Loading this video...');
-    const response = await fetch(`/api/playlist/retry/${encodeURIComponent(videoId)}`, {
+    const response = await fetch(sessionUrl(`/playlist/retry/${encodeURIComponent(videoId)}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: state.apiKey }),
@@ -1881,6 +2095,7 @@ async function retryPlaylistVideo(videoId, button) {
     if (!response.ok || data.error) {
       throw new Error(data.error || 'Video retry failed');
     }
+    if (state.session !== session) return;
 
     if (data.item) {
       hydrateVideoItemFromSnapshot(data.item);
@@ -1898,6 +2113,7 @@ async function retryPlaylistVideo(videoId, button) {
 
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
+    if (state.session !== session) return;
     setStatus(els.playlistStatus, `Could not load this video: ${err.message}`, 'error');
     if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
@@ -1906,10 +2122,11 @@ async function retryPlaylistVideo(videoId, button) {
 }
 
 async function retryUploadedFile(itemId, button) {
+  const { session } = state;
   button.disabled = true;
   try {
     setStatus(els.uploadStatus, 'Loading this file...');
-    const response = await fetch(`/api/upload/retry/${encodeURIComponent(itemId)}`, {
+    const response = await fetch(sessionUrl(`/upload/retry/${encodeURIComponent(itemId)}`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ apiKey: state.apiKey }),
@@ -1919,6 +2136,7 @@ async function retryUploadedFile(itemId, button) {
     if (!response.ok || data.error) {
       throw new Error(data.error || 'File retry failed');
     }
+    if (state.session !== session) return;
 
     if (data.item) {
       hydrateFileItemFromSnapshot(data.item);
@@ -1936,6 +2154,7 @@ async function retryUploadedFile(itemId, button) {
 
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
+    if (state.session !== session) return;
     setStatus(els.uploadStatus, `Could not load this file: ${err.message}`, 'error');
     if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
@@ -1947,7 +2166,7 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
   const thing = sourceType === 'video' ? 'video' : 'file';
   const confirmed = await showConfirmDialog({
     title: `Remove this ${thing}?`,
-    message: 'You can no longer ask about it. Your past chats stay.',
+    message: 'You can no longer ask about it in this session. Your past chats stay.',
     detail: label,
     confirmText: 'Remove',
   });
@@ -1956,7 +2175,7 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
   button.disabled = true;
 
   try {
-    const response = await fetch(`/api/playlist/source/${encodeURIComponent(sourceId)}`, {
+    const response = await fetch(sessionUrl(`/playlist/source/${encodeURIComponent(sourceId)}`), {
       method: 'DELETE',
     });
     const raw = await response.text();
@@ -1999,9 +2218,13 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
 }
 
 async function loadSources() {
+  const { session } = state;
+  if (!session) return;
   try {
-    const response = await fetch('/api/playlist/sources');
+    const response = await fetch(sessionUrl('/playlist/sources'));
     const data = await response.json();
+    if (state.session !== session) return;
+    if (data.sessionName) showSessionName(data.sessionName); // it can come from the first playlist
     hydrateSourceLists(data.sources || []);
     reconcileRowsWithKnownSources(data.sources || []);
     updateKnowledgeStats(data.sources || []);

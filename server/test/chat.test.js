@@ -2,7 +2,8 @@ import './temp-data.js';
 import test, { before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import chatRoutes from '../routes/chat.js';
+import sessionRoutes from '../routes/sessions.js';
+import { createSession } from '../services/sessions.js';
 
 const realFetch = globalThis.fetch;
 let server;
@@ -30,9 +31,9 @@ before(async () => {
   };
   const app = express();
   app.use(express.json());
-  app.use('/chat', chatRoutes);
+  app.use('/sessions', sessionRoutes);
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
-  base = `http://127.0.0.1:${server.address().port}/chat`;
+  base = `http://127.0.0.1:${server.address().port}/sessions/${createSession('Test').id}/chat`;
 });
 
 after(() => {
@@ -42,11 +43,11 @@ after(() => {
 
 beforeEach(() => { nvidia = () => streamOf(sse('ok')); });
 
-async function ask(sessionId, message, extra = {}) {
+async function ask(chatId, message, extra = {}) {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId, message, apiKey: 'test', ...extra }),
+    body: JSON.stringify({ chatId, message, apiKey: 'test', ...extra }),
   });
   const body = await res.text();
   return [...body.matchAll(/event: token\ndata: (.*)/g)].map((m) => JSON.parse(m[1]).token).join('');
@@ -99,12 +100,12 @@ test('a question is forgotten when the reply breaks halfway', async () => {
 test('the chat can be loaded again after a refresh', async () => {
   nvidia = () => streamOf(sse('a reply'));
   await ask('refresh', 'a question');
-  const { messages } = await (await realFetch(`${base}/history?sessionId=refresh`)).json();
+  const { messages } = await (await realFetch(`${base}/history?chatId=refresh`)).json();
   assert.deepEqual(messages.map(({ role, content, sources }) => ({ role, content, sources })), [
     { role: 'user', content: 'a question', sources: undefined },
     { role: 'assistant', content: 'a reply', sources: [] },
   ]);
-  const other = await (await realFetch(`${base}/history?sessionId=someone-else`)).json();
+  const other = await (await realFetch(`${base}/history?chatId=someone-else`)).json();
   assert.deepEqual(other.messages, []);
 });
 
@@ -112,7 +113,7 @@ test('a finished reply reports how long each step took', async () => {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: 'timed', message: 'hi', apiKey: 'test' }),
+    body: JSON.stringify({ chatId: 'timed', message: 'hi', apiKey: 'test' }),
   });
   const { timings } = JSON.parse((await res.text()).match(/event: done\ndata: (.*)/)[1]);
   assert.equal(typeof timings.firstWord, 'number');
@@ -123,14 +124,14 @@ test('asking about a source that is gone gives a clear error', async () => {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: 'gone', message: 'hi', apiKey: 'test', sourceId: 'video_gone' }),
+    body: JSON.stringify({ chatId: 'gone', message: 'hi', apiKey: 'test', sourceId: 'video_gone' }),
   });
   assert.equal(res.status, 404);
   assert.match((await res.json()).error, /no longer loaded/);
 });
 
 const systemText = () => sentMessages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
-const history = async (id) => (await realFetch(`${base}/history?sessionId=${id}`)).json();
+const history = async (id) => (await realFetch(`${base}/history?chatId=${id}`)).json();
 
 test('a mode changes the answer style, and only for its own chat', async () => {
   await ask('plain', 'hi');
@@ -159,7 +160,7 @@ test('an unknown mode is refused', async () => {
     const res = await realFetch(`${base}/message`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: 'odd', message: 'hi', apiKey: 'test', mode }),
+      body: JSON.stringify({ chatId: 'odd', message: 'hi', apiKey: 'test', mode }),
     });
     assert.equal(res.status, 400);
   }

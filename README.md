@@ -19,13 +19,15 @@ cd fastfrwd
 npm install
 npm start
 ```    
-4 . Open http://localhost:5173, enter that API key in step 1 and u r good to go.
+4 . Open http://localhost:5173, enter that API key in Settings, start a new session and u r good to go.
 
 Search runs on ur own computer. The first video or file u add downloads the search models once (about 60 MB).
 
 If u have [OpenCode](https://opencode.ai), [Codex](https://developers.openai.com/codex), [Claude Code](https://code.claude.com) or the [Antigravity CLI](https://antigravity.google) installed and logged in, u can pick them in the "Answer with" menu instead of NVIDIA. OpenCode only shows its free models, Codex uses ur ChatGPT plan, Claude Code ur Claude plan and Antigravity ur Google account, and each counts towards that plan's limits. Ur question and the matching parts of ur videos and files are sent to the model u pick. Some free models use that data to improve themselves.
 
-Ur chats are saved on ur own computer in `server/data/chats`. Open, continue or delete them under Past chats.
+A session is one subject, with its own videos, files and chats. Every chat in it answers from those sources only. A playlist only loads while its session is open. Open another session and it pauses until u come back.
+
+Ur sessions and chats are saved on ur own computer in `server/data`. Open, continue or delete a chat under Past chats.
 
 Each chat has a mode: Normal, Code, Maths or Theory. It only changes how answers are written.
 

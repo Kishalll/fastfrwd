@@ -115,16 +115,16 @@ If the message starts a new topic, repeat it unchanged. Do not answer it. Reply 
 /**
  * Search by meaning and by keyword. Without the search model, keywords have to do.
  */
-async function findCandidates(question, lap, sourceId) {
+async function findCandidates(question, lap, sourceIds) {
   let bySimilarity;
   try {
     const embedding = await embedQuery(question);
     lap('embed');
-    bySimilarity = vectorStore.search(embedding, vectorStore.size, sourceId);
+    bySimilarity = vectorStore.search(embedding, vectorStore.size, sourceIds);
     lap('semantic');
   } catch (err) {
     console.warn(`Searching by keyword only: ${err.message}`);
-    const chunks = vectorStore.list(sourceId);
+    const chunks = vectorStore.list(sourceIds);
     const byKeyword = bm25Search(chunks, question, RERANK_COUNT);
     lap('bm25');
     // "quiz me" matches no keyword but still needs something to work with
@@ -139,10 +139,11 @@ async function findCandidates(question, lap, sourceId) {
 }
 
 /**
- * Find the passages that best match a question, in all sources or in one
+ * Find the passages that best match a question, in all sources or only in the given ones
  */
-export async function findPassages(question, lap = () => {}, sourceId) {
-  const candidates = await findCandidates(question, lap, sourceId);
+export async function findPassages(question, lap = () => {}, sourceIds) {
+  const candidates = await findCandidates(question, lap, sourceIds);
+  if (candidates.length === 0) return [];
 
   // The reranker can hardly tell C from C++, so a passage with the exact term is never dropped for its score
   const terms = specialTerms(question);
@@ -171,12 +172,15 @@ export function describePassage({ metadata, text }, number) {
 const sourceLabel = (type, name) => `${type === 'video' ? 'Video' : 'File'} "${name}"`;
 
 /**
- * Process a user message through the RAG pipeline. Pass a sourceId to search only that source,
- * an agent to have an AI tool on this computer write the answer, and a mode from MODES to change its style.
+ * Process a user message through the RAG pipeline. Pass the sourceIds of the session (all sources without them),
+ * a sourceId to search only that one, an agent to have an AI tool on this computer write the answer,
+ * and a mode from MODES to change its style.
  * Returns a readable stream of the AI response
  */
-export async function processMessage(sessionId, userMessage, apiKey, sourceId, agent, mode) {
-  const conversation = getConversation(sessionId);
+export async function processMessage(chatId, userMessage, { apiKey, sourceIds, sourceId, agent, mode } = {}) {
+  const conversation = getConversation(chatId);
+  const library = vectorStore.getSources().filter((s) => !sourceIds || sourceIds.includes(s.id));
+  const searchIn = sourceId ? [sourceId] : sourceIds;
 
   // 1. Retrieve relevant context from vector store
   let contextText = '';
@@ -185,18 +189,17 @@ export async function processMessage(sessionId, userMessage, apiKey, sourceId, a
 
   const asksForSourceList = /\b(source|sources|what can you access|available sources|knowledge base|what do you have)\b/i.test(userMessage);
 
-  if (vectorStore.size > 0) {
+  if (library.length > 0) {
     const question = await toSearchQuestion(conversation.messages, userMessage, agent ? null : apiKey);
     lap('rewrite');
-    passages = await findPassages(question, lap, sourceId);
+    passages = await findPassages(question, lap, searchIn);
 
     contextText = passages.map((p, i) => describePassage(p, i + 1)).join('\n\n---\n\n');
 
     if (asksForSourceList) {
-      const allSources = vectorStore.getSources();
-      const globalCatalog = allSources.map((s) => sourceLabel(s.type, s.name || s.id)).join('\n');
+      const catalog = library.map((s) => sourceLabel(s.type, s.name || s.id)).join('\n');
 
-      contextText += `\n\n---\n\n[COMPLETE KNOWLEDGE BASE SOURCES]\n${globalCatalog}`;
+      contextText += `\n\n---\n\n[COMPLETE KNOWLEDGE BASE SOURCES]\n${catalog}`;
     }
   }
 
@@ -219,7 +222,7 @@ export async function processMessage(sessionId, userMessage, apiKey, sourceId, a
   }
 
   if (sourceId) {
-    const { name } = vectorStore.getSources().find(s => s.id === sourceId);
+    const { name } = library.find(s => s.id === sourceId);
     messages.push({ role: 'system', content: `The student only wants to ask about "${name}".` });
   }
 
@@ -241,7 +244,7 @@ export async function processMessage(sessionId, userMessage, apiKey, sourceId, a
   messages.push({ role: 'user', content: userMessage });
 
   // 3. Stream the response
-  const stream = agent ? askAgent(agent, messages, { passages, sourceId }) : await chatStream(messages, apiKey);
+  const stream = agent ? askAgent(agent, messages, { passages, sourceIds: searchIn }) : await chatStream(messages, apiKey);
 
   return {
     stream,

@@ -14,7 +14,7 @@ import { scoreSearch, summarise, summariseAnswers } from './score.js';
 const here = import.meta.dirname;
 const dataDir = join(here, '..', 'data', 'eval');
 process.env.FASTFRWD_DATA_DIR = dataDir; // set before the store loads, so real sources are never touched
-fs.rmSync(join(dataDir, 'chats'), { recursive: true, force: true }); // every run starts with empty chats
+for (const old of ['chats', 'sessions']) fs.rmSync(join(dataDir, old), { recursive: true, force: true }); // every run starts empty
 
 const { getVideoTranscript } = await import('../services/youtube.js');
 const { chunkText } = await import('../services/chunker.js');
@@ -22,7 +22,8 @@ const { embedChunks } = await import('../services/indexer.js');
 const { default: store } = await import('../services/vectorStore.js');
 const { findPassages, toSearchQuestion } = await import('../services/ragEngine.js');
 const { addExchange, getConversation } = await import('../services/chats.js');
-const { default: chatRoutes } = await import('../routes/chat.js');
+const { default: sessionRoutes } = await import('../routes/sessions.js');
+const { createSession, addSourceTo } = await import('../services/sessions.js');
 
 const args = process.argv.slice(2);
 const searchOnly = args.includes('--search-only');
@@ -65,11 +66,11 @@ async function buildIndex() {
 
 // Ask through the real chat route, so badges and timings are what a user gets
 let chatUrl;
-async function ask(sessionId, message, retries = 3) {
+async function ask(chatId, message, retries = 3) {
   const res = await fetch(chatUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId, message, apiKey }),
+    body: JSON.stringify({ chatId, message, apiKey }),
     signal: AbortSignal.timeout(60000),
   });
   const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, type, data]) => [type, JSON.parse(data)]);
@@ -78,7 +79,7 @@ async function ask(sessionId, message, retries = 3) {
     // A full run can hit NVIDIA's rate limit, one slow answer beats starting over
     if (retries === 0 || !last('error').message.includes('(429)')) throw new Error(last('error').message);
     await new Promise((resolve) => { setTimeout(resolve, 20000); });
-    return ask(sessionId, message, retries - 1);
+    return ask(chatId, message, retries - 1);
   }
   return {
     answer: events.filter(([t]) => t === 'token').map(([, d]) => d.token).join(''),
@@ -91,9 +92,9 @@ async function ask(sessionId, message, retries = 3) {
 async function saveRewrites() {
   for (const q of questions.filter((x) => x.after && !x.searchAs)) {
     const first = questions.find((x) => x.id === q.after);
-    const session = `rewrite-${q.id}`;
-    await ask(session, first.question);
-    q.searchAs = await toSearchQuestion(getConversation(session).messages, q.question, apiKey);
+    const chatId = `rewrite-${q.id}`;
+    await ask(chatId, first.question);
+    q.searchAs = await toSearchQuestion(getConversation(chatId).messages, q.question, apiKey);
     fs.writeFileSync(questionsPath, `${JSON.stringify(questions, null, 2)}\n`);
   }
 }
@@ -101,7 +102,7 @@ async function saveRewrites() {
 async function runSearches() {
   const rows = [];
   for (const q of questions.filter((x) => x.moments)) {
-    rows.push({ id: q.id, type: q.type, ...scoreSearch(await findPassages(q.searchAs || q.question), q.moments) });
+    rows.push({ id: q.id, type: q.type, ...scoreSearch(await findPassages(q.searchAs || q.question, undefined, session.sourceIds), q.moments) });
   }
   return rows;
 }
@@ -109,26 +110,28 @@ async function runSearches() {
 async function runAnswers() {
   const rows = [];
   for (const q of questions) {
-    const session = `answer-${q.id}`;
+    const chatId = `answer-${q.id}`;
     if (q.after) {
       const first = rows.find((r) => r.id === q.after); // asked earlier in this run
-      addExchange(session, questions.find((x) => x.id === q.after).question, first.answer, []);
+      addExchange(chatId, questions.find((x) => x.id === q.after).question, first.answer, [], '', session.id);
     }
-    rows.push({ id: q.id, type: q.type, ...await ask(session, q.question) });
+    rows.push({ id: q.id, type: q.type, ...await ask(chatId, q.question) });
   }
   return rows;
 }
 
 const median = (list) => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)];
 
-const app = express().use(express.json(), chatRoutes);
+const session = createSession('Quality test');
+const app = express().use(express.json(), sessionRoutes);
 const server = app.listen(0, '127.0.0.1');
 await new Promise((resolve) => { server.once('listening', resolve); });
-chatUrl = `http://127.0.0.1:${server.address().port}/message`;
+chatUrl = `http://127.0.0.1:${server.address().port}/${session.id}/chat/message`;
 const log = console.log;
 console.log = () => {}; // the route logs a timing line per question
 
 await buildIndex();
+for (const { id } of store.getSources()) addSourceTo(session, id);
 if (!searchOnly) await saveRewrites();
 const searches = await runSearches();
 const answers = searchOnly ? [] : await runAnswers();

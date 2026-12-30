@@ -1,5 +1,5 @@
 /**
- * Upload Routes — Handle file uploads (PDF, DOCX, TXT, MD)
+ * Upload Routes, for the files (PDF, DOCX, TXT, MD) of one session
  */
 
 import { Router } from 'express';
@@ -12,6 +12,7 @@ import { chunkText } from '../services/chunker.js';
 import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
 import { DATA_DIR } from '../services/dataDir.js';
+import { addSourceTo, nameIfEmpty, removeSourceFrom, sourcesOf } from '../services/sessions.js';
 
 // Configure multer for file uploads
 const uploadDir = path.join(DATA_DIR, 'uploads');
@@ -41,27 +42,40 @@ const upload = multer({
 
 const router = Router();
 
-const uploadState = {
-  running: false,
-  run: 0, // goes up on every start or stop, so an older job can tell it is outdated
-  items: [],
-  updatedAt: null,
-};
+const states = new Map(); // session id -> state
+
+function stateOf(session) {
+  if (!states.has(session.id)) {
+    states.set(session.id, {
+      session,
+      running: false,
+      run: 0, // goes up on every start or stop, so an older job can tell it is outdated
+      items: [],
+      updatedAt: null,
+    });
+  }
+  return states.get(session.id);
+}
+
+router.use((req, res, next) => {
+  req.state = stateOf(req.session);
+  next();
+});
 
 function nowIso() {
   return new Date().toISOString();
 }
 
-function startRun() {
-  uploadState.running = true;
-  uploadState.updatedAt = nowIso();
-  return ++uploadState.run;
+function startRun(state) {
+  state.running = true;
+  state.updatedAt = nowIso();
+  return ++state.run;
 }
 
-function stopRun() {
-  uploadState.running = false;
-  uploadState.run++;
-  uploadState.updatedAt = nowIso();
+function stopRun(state) {
+  state.running = false;
+  state.run++;
+  state.updatedAt = nowIso();
 }
 
 function makeId() {
@@ -91,10 +105,10 @@ function uniqueName(filename, taken) {
   return unique;
 }
 
-function removeReplaced(item) {
+function removeReplaced(state, item) {
   for (const sourceId of item.replaces) {
-    vectorStore.removeSource(sourceId);
-    uploadState.items = uploadState.items.filter(other => other.sourceId !== sourceId);
+    removeSourceFrom(state.session, sourceId);
+    state.items = state.items.filter(other => other.sourceId !== sourceId);
   }
   item.replaces = [];
 }
@@ -109,8 +123,8 @@ function cleanupStoredFile(item) {
   item.storedPath = null;
 }
 
-export function syncUploadItemOnSourceRemoval(sourceId) {
-  const item = uploadState.items.find(f => f.sourceId === sourceId);
+export function syncUploadItemOnSourceRemoval(session, sourceId) {
+  const item = stateOf(session).items.find(f => f.sourceId === sourceId);
   if (!item) return;
 
   setItemStatus(item, 'failed', 'Removed from knowledge base. Re-upload this file to index again.', {
@@ -118,12 +132,19 @@ export function syncUploadItemOnSourceRemoval(sourceId) {
   });
 }
 
-export function clearUploadState() {
-  for (const item of uploadState.items) {
-    cleanupStoredFile(item);
+export function pauseOtherUploads(session) {
+  for (const state of states.values()) {
+    if (state.session === session) continue;
+    stopRun(state);
+    markPendingAsHeld(state.items);
   }
-  uploadState.items = [];
-  stopRun();
+}
+
+export function clearUploads(session) {
+  const state = stateOf(session);
+  stopRun(state);
+  state.items.forEach(cleanupStoredFile);
+  states.delete(session.id);
 }
 
 function setItemStatus(item, status, message, extra = {}) {
@@ -143,16 +164,16 @@ function markPendingAsHeld(items) {
   }
 }
 
-function stateCounts() {
+function stateCounts(state) {
   const counts = {
-    total: uploadState.items.length,
+    total: state.items.length,
     done: 0,
     failed: 0,
     held: 0,
     pending: 0,
   };
 
-  for (const item of uploadState.items) {
+  for (const item of state.items) {
     if (item.status === 'done') counts.done++;
     else if (item.status === 'failed') counts.failed++;
     else if (item.status === 'held') counts.held++;
@@ -162,25 +183,25 @@ function stateCounts() {
   return counts;
 }
 
-function getPendingSnapshot() {
-  const counts = stateCounts();
+function getPendingSnapshot(state) {
+  const counts = stateCounts(state);
   return {
     canResume: counts.held > 0 || counts.pending > 0,
-    running: uploadState.running,
+    running: state.running,
     pending: {
       totalFiles: counts.total,
       doneFiles: counts.done,
       failedFiles: counts.failed,
       heldFiles: counts.held,
       pendingFiles: counts.pending,
-      updatedAt: uploadState.updatedAt,
-      items: uploadState.items.map(toPublicItem),
+      updatedAt: state.updatedAt,
+      items: state.items.map(toPublicItem),
     },
   };
 }
 
 // Returns null when the job was paused or cleared along the way
-async function processFileItem(item, run) {
+async function processFileItem(state, item, run) {
   if (!item.storedPath || !fs.existsSync(item.storedPath)) {
     setItemStatus(item, 'failed', 'Original uploaded file is missing. Re-upload this file to continue.');
     return { status: 'failed', message: item.message };
@@ -190,7 +211,7 @@ async function processFileItem(item, run) {
 
   setItemStatus(item, 'processing', 'Parsing file...');
   const parsed = await parseFile(item.storedPath, item.filename);
-  if (run !== uploadState.run) return null;
+  if (run !== state.run) return null;
 
   const chunks = chunkText(parsed.content, {
     sourceId,
@@ -206,7 +227,7 @@ async function processFileItem(item, run) {
 
   setItemStatus(item, 'embedding', `Embedding ${chunks.length} chunks...`);
   const embeddings = await embedChunks(chunks);
-  if (run !== uploadState.run) return null;
+  if (run !== state.run) return null;
 
   vectorStore.addSource(sourceId, {
     type: 'file',
@@ -215,7 +236,8 @@ async function processFileItem(item, run) {
     chunkCount: chunks.length,
     charCount: parsed.charCount,
   }, chunks, embeddings);
-  removeReplaced(item); // only now, so a failed upload never costs the old version
+  addSourceTo(state.session, sourceId);
+  removeReplaced(state, item); // only now, so a failed upload never costs the old version
 
   setItemStatus(item, 'done', `✅ ${chunks.length} chunks indexed`, {
     chunkCount: chunks.length,
@@ -226,9 +248,9 @@ async function processFileItem(item, run) {
   return { status: 'done', message: item.message };
 }
 
-async function processSpecificItems(items, disconnectedRef = { value: false }) {
-  const run = startRun();
-  const isOutdated = () => run !== uploadState.run;
+async function processSpecificItems(state, items, disconnectedRef = { value: false }) {
+  const run = startRun(state);
+  const isOutdated = () => run !== state.run;
 
   for (const item of items) {
     if (disconnectedRef.value) {
@@ -237,7 +259,7 @@ async function processSpecificItems(items, disconnectedRef = { value: false }) {
     }
 
     try {
-      await processFileItem(item, run);
+      await processFileItem(state, item, run);
     } catch (err) {
       if (!isOutdated()) setItemStatus(item, 'failed', err.message || 'File processing failed');
     }
@@ -252,12 +274,12 @@ async function processSpecificItems(items, disconnectedRef = { value: false }) {
     if (isOutdated()) return;
   }
 
-  uploadState.running = false;
-  uploadState.updatedAt = nowIso();
+  state.running = false;
+  state.updatedAt = nowIso();
 }
 
 /**
- * POST /api/upload/files
+ * POST /api/sessions/:sessionId/upload/files
  * Upload and process only newly uploaded files.
  * A name that is taken gets a number, unless the name is listed in the `replace` field.
  */
@@ -269,8 +291,9 @@ router.post('/files', (req, res, next) => {
     next();
   });
 }, async (req, res) => {
+  const { state, session } = req;
   if (!req.files || req.files.length === 0) return res.status(400).json({ error: 'No files uploaded' });
-  if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
+  if (state.running) return res.status(409).json({ error: 'File processing is already running' });
 
   const replaceNames = [].concat(req.body.replace || []);
 
@@ -279,7 +302,7 @@ router.post('/files', (req, res, next) => {
   for (const file of req.files) {
     const sourceId = `file_${createHash('sha256').update(fs.readFileSync(file.path)).digest('hex')}`;
     const filename = Buffer.from(file.originalname, 'latin1').toString('utf8'); // multer reads names as latin1
-    const others = vectorStore.getSources().filter(s => s.type === 'file' && s.id !== sourceId);
+    const others = sourcesOf(session).filter(s => s.type === 'file' && s.id !== sourceId);
     const replaces = replaceNames.includes(filename) ? others.filter(s => s.name === filename).map(s => s.id) : [];
     const taken = new Set([
       ...others.filter(s => !replaces.includes(s.id)).map(s => s.name),
@@ -302,6 +325,7 @@ router.post('/files', (req, res, next) => {
 
     const indexed = vectorStore.getSources().find(s => s.id === sourceId);
     if (indexed) {
+      addSourceTo(session, sourceId);
       item.filename = indexed.name;
       setItemStatus(item, 'done', 'Already indexed', {
         chunkCount: indexed.chunkCount,
@@ -316,10 +340,11 @@ router.post('/files', (req, res, next) => {
 
   // Recent uploads first; unfinished old files stay below
   const isReplaced = item => created.has(item.sourceId);
-  uploadState.items.filter(isReplaced).forEach(cleanupStoredFile);
-  uploadState.items = [...created.values(), ...uploadState.items.filter(item => !isReplaced(item))];
-  uploadState.updatedAt = nowIso();
-  [...created.values()].filter(item => item.status === 'done').forEach(removeReplaced);
+  state.items.filter(isReplaced).forEach(cleanupStoredFile);
+  state.items = [...created.values(), ...state.items.filter(item => !isReplaced(item))];
+  state.updatedAt = nowIso();
+  [...created.values()].filter(item => item.status === 'done').forEach(item => removeReplaced(state, item));
+  nameIfEmpty(session, path.parse([...created.values()][0].filename).name);
 
   const disconnected = { value: false };
   res.on('close', () => {
@@ -330,88 +355,87 @@ router.post('/files', (req, res, next) => {
   });
 
   const items = [...created.values()];
-  await processSpecificItems(items.filter(item => item.status === 'pending'), disconnected);
+  await processSpecificItems(state, items.filter(item => item.status === 'pending'), disconnected);
 
   if (disconnected.value || res.writableEnded) return;
 
-  const counts = stateCounts();
+  const counts = stateCounts(state);
   res.json({
     results: items.map(toPublicItem),
-    totalChunks: vectorStore.size,
-    totalSources: vectorStore.getSources().length,
+    totalSources: sourcesOf(state.session).length,
     counts,
   });
 });
 
 /**
- * POST /api/upload/resume
+ * POST /api/sessions/:sessionId/upload/resume
  * Resume held/pending files only
  */
 router.post('/resume', async (req, res) => {
-  if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
+  const { state } = req;
+  if (state.running) return res.status(409).json({ error: 'File processing is already running' });
 
-  const targets = uploadState.items.filter(item => item.status === 'held' || item.status === 'pending');
+  const targets = state.items.filter(item => item.status === 'held' || item.status === 'pending');
   if (targets.length === 0) return res.status(404).json({ error: 'No interrupted files to resume' });
 
-  await processSpecificItems(targets, { value: false });
+  await processSpecificItems(state, targets, { value: false });
 
   res.json({
     resumed: targets.length,
     items: targets.map(toPublicItem),
-    totalChunks: vectorStore.size,
-    totalSources: vectorStore.getSources().length,
-    counts: stateCounts(),
+    totalSources: sourcesOf(state.session).length,
+    counts: stateCounts(state),
   });
 });
 
 /**
- * POST /api/upload/retry/:itemId
+ * POST /api/sessions/:sessionId/upload/retry/:itemId
  * Retry one failed/held file
  */
 router.post('/retry/:itemId', async (req, res) => {
+  const { state } = req;
   const itemId = req.params.itemId;
 
-  if (uploadState.running) return res.status(409).json({ error: 'File processing is already running' });
+  if (state.running) return res.status(409).json({ error: 'File processing is already running' });
 
-  const item = uploadState.items.find(f => f.id === itemId);
+  const item = state.items.find(f => f.id === itemId);
   if (!item) return res.status(404).json({ error: 'File item not found' });
 
   if (!['failed', 'held', 'pending'].includes(item.status)) {
     return res.status(400).json({ error: 'Only failed or held files can be retried' });
   }
 
-  const run = startRun();
+  const run = startRun(state);
   try {
-    await processFileItem(item, run);
+    await processFileItem(state, item, run);
   } catch (err) {
-    if (run === uploadState.run) setItemStatus(item, 'failed', err.message || 'Retry failed');
+    if (run === state.run) setItemStatus(item, 'failed', err.message || 'Retry failed');
   } finally {
-    if (run === uploadState.run) stopRun();
+    if (run === state.run) stopRun(state);
   }
 
   res.json({
     item: toPublicItem(item),
-    totalChunks: vectorStore.size,
-    totalSources: vectorStore.getSources().length,
-    counts: stateCounts(),
+    totalSources: sourcesOf(state.session).length,
+    counts: stateCounts(state),
   });
 });
 
 /**
- * POST /api/upload/defer
+ * POST /api/sessions/:sessionId/upload/defer
  * Move interrupted pending items to held state
  */
 router.post('/defer', (req, res) => {
-  stopRun();
-  markPendingAsHeld(uploadState.items);
-  res.json(getPendingSnapshot());
+  stopRun(req.state);
+  markPendingAsHeld(req.state.items);
+  res.json(getPendingSnapshot(req.state));
 });
 
 /**
- * GET /api/upload/pending
+ * GET /api/sessions/:sessionId/upload/pending
  */
 router.get('/pending', (req, res) => {
-  res.json(getPendingSnapshot());
+  res.json(getPendingSnapshot(req.state));
 });
 
 export default router;

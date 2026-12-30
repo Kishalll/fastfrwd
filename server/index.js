@@ -5,9 +5,7 @@ import { dirname, join } from 'path';
 import fs from 'fs';
 import { checkKey, isKeyRejected } from './services/nvidia.js';
 
-import playlistRoutes from './routes/playlist.js';
-import uploadRoutes from './routes/upload.js';
-import chatRoutes from './routes/chat.js';
+import sessionRoutes from './routes/sessions.js';
 import mcpRoutes from './routes/mcp.js';
 import { listAgents } from './services/agents.js';
 
@@ -195,10 +193,13 @@ app.delete('/api/config/api-key', (req, res) => {
 });
 
 // Routes
-app.use('/api/playlist', playlistRoutes);
-app.use('/api/upload', uploadRoutes);
-app.use('/api/chat', chatRoutes);
+app.use('/api/sessions', sessionRoutes);
 app.use('/mcp', mcpRoutes);
+
+// AI tools on this computer that can write answers instead of NVIDIA
+app.get('/api/engines', async (req, res) => {
+  res.json({ agents: await listAgents() });
+});
 
 // Config endpoint — tells frontend if key is configured and valid
 app.get('/api/config', async (req, res) => {

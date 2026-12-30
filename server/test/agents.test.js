@@ -7,14 +7,16 @@ import { join } from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 
-const { default: chatRoutes } = await import('../routes/chat.js');
+const { default: sessionRoutes } = await import('../routes/sessions.js');
 const { default: mcpRoutes } = await import('../routes/mcp.js');
 const { agents, parseEngine, runningAgents, stopAgents } = await import('../services/agents.js');
 const { default: store } = await import('../services/vectorStore.js');
+const { createSession, addSourceTo } = await import('../services/sessions.js');
 
 const realFetch = globalThis.fetch;
 let server;
 let base;
+let chat; // the chat routes of a session with both sources
 
 before(async () => {
   mock.method(console, 'log', () => {}); // hide the timing lines
@@ -35,26 +37,29 @@ before(async () => {
     assert.ok(!String(url).includes('nvidia.com'), 'NVIDIA must not be called');
     return realFetch(url, options);
   };
+  const session = createSession('Test');
   for (const [id, text] of Object.entries({ pointers: 'pointers hold an address', loops: 'loops repeat code' })) {
     store.addSource(id, { type: 'video', name: id }, [
       { id: `${id}_chunk_0`, text, metadata: { sourceId: id, sourceName: id, sourceType: 'video', videoId: id, timestamp: '1:02' } },
     ], [[1, 0]]);
+    addSourceTo(session, id);
   }
   const app = express();
   app.use(express.json());
-  app.use('/chat', chatRoutes);
+  app.use('/sessions', sessionRoutes);
   app.use('/mcp', mcpRoutes);
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
+  chat = `${base}/sessions/${session.id}/chat`;
   process.env.PORT = server.address().port; // where the agent finds the library
 });
 after(() => { stopAgents(); globalThis.fetch = realFetch; server.closeAllConnections(); server.close(); });
 
 async function ask(message, extra = {}) {
-  const res = await realFetch(`${base}/chat/message`, {
+  const res = await realFetch(`${chat}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: message, message, engine: 'opencode:opencode/some-free', ...extra }),
+    body: JSON.stringify({ chatId: message, message, engine: 'opencode:opencode/some-free', ...extra }),
   });
   const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, type, data]) => [type, JSON.parse(data)]);
   const last = (type) => events.findLast(([t]) => t === type)?.[1];
@@ -81,6 +86,18 @@ test('a second search stays inside the chosen source', async () => {
   assert.deepEqual(sources, ['pointers']);
 });
 
+test('a second search stays inside the session', async () => {
+  const alone = createSession('Only pointers');
+  addSourceTo(alone, 'pointers');
+  const res = await realFetch(`${base}/sessions/${alone.id}/chat/message`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chatId: 'alone', message: 'dig into pointers', engine: 'opencode:opencode/some-free' }),
+  });
+  const body = await res.text();
+  assert.match(body, /Found \[S1\]/); // the loops video would have been S2
+  assert.doesNotMatch(body, /"source":"loops"/);
+});
+
 test('the tool is refused anything else, and still finishes its answer', async () => {
   assert.equal((await ask('forbidden thing')).answer, 'permission no, then the answer');
 });
@@ -102,9 +119,9 @@ test('only free models from OpenCode itself are allowed', () => {
 });
 
 test('an unknown engine is refused', async () => {
-  const res = await realFetch(`${base}/chat/message`, {
+  const res = await realFetch(`${chat}/message`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sessionId: 'x', message: 'hi', engine: 'rm -rf:x' }),
+    body: JSON.stringify({ chatId: 'x', message: 'hi', engine: 'rm -rf:x' }),
   });
   assert.equal(res.status, 400);
 });

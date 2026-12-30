@@ -12,15 +12,69 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="#chat">FastFrwd</a>
-    <nav aria-label="Main">
+    <div class="top-left">
+      <a class="brand" href="#sessions"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
+      <a class="in-session" href="#sessions">All sessions</a>
+      <p id="session-title" class="session-title hand in-session"></p>
+    </div>
+    <nav id="nav-app" aria-label="Main">
+      <a href="#sessions">Sessions</a>
+      <a href="#settings">Settings</a>
+      <a id="new-session" class="btn nav-new" href="#new-session">New session</a>
+    </nav>
+    <nav id="nav-session" class="in-session" aria-label="This session" hidden>
       <a href="#chat">Chat</a>
       <a href="#sources">Sources</a>
       <a href="#past-chats">Past chats</a>
-      <a href="#settings">Settings</a>
       <button type="button" id="new-chat" class="btn nav-new">New chat</button>
     </nav>
   </header>
+
+  <!-- Sessions -->
+  <main id="view-sessions" class="view" tabindex="-1" hidden>
+    <div class="view-head">
+      <h1>Your sessions</h1>
+      <p>Each session has its own sources and chats</p>
+    </div>
+    <div id="sessions-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+    <ul id="session-list" class="sessions"></ul>
+  </main>
+
+  <!-- New session -->
+  <main id="view-new-session" class="view sheet start" tabindex="-1" hidden>
+    <div>
+      <h1 class="hand">New session</h1>
+      <p class="lead">A session is one subject. All chats inside it use the same sources.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-number" aria-hidden="true">1</span>
+        <div class="step">
+          <h2>Name it</h2>
+          <input type="text" id="session-name" class="field" maxlength="80" placeholder="For example: Graph algorithms" aria-label="Session name" autocomplete="off" />
+          <p class="small">Leave it empty to use the name of your playlist or file. You can change it later.</p>
+        </div>
+      </li>
+      <li>
+        <span class="step-number" aria-hidden="true">2</span>
+        <div class="step">
+          <h2>Add its sources</h2>
+          <div class="field-row">
+            <input type="url" id="new-playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
+            <button type="button" id="new-add-playlist" class="btn btn-primary">Add playlist</button>
+            <button type="button" id="new-upload" class="btn">Upload files</button>
+          </div>
+          <div id="new-loading-slot"></div>
+          <p id="sources-ready" hidden></p>
+          <p class="small">Files can be PDF, Word, TXT or MD. Sources of your other sessions stay where they are.</p>
+        </div>
+      </li>
+    </ol>
+    <div class="start-row">
+      <button type="button" id="start-chat" class="btn btn-ask" aria-describedby="start-hint" disabled>Start conversation</button>
+      <p id="start-hint" class="small">You can start once one source is ready.</p>
+    </div>
+  </main>
 
   <!-- Chat -->
   <main id="view-chat" class="view spread" tabindex="-1" hidden>
@@ -31,92 +85,57 @@
       </div>
       <ul id="side-sources" class="side-sources"></ul>
       <a id="see-all" class="see-all" href="#sources"></a>
+      <h2>Chats in this session</h2>
+      <ul id="side-chats" class="side-sources"></ul>
     </aside>
     <div class="leaf leaf-right chat-page">
       <div id="messages" class="messages" role="log" aria-label="Chat"></div>
+      <div class="messages empty-chat">
+        <div class="entry">
+          <div class="margin"></div>
+          <div>
+            <h1 class="hand">Ask your first question</h1>
+            <p id="key-missing">NVIDIA needs a free key before it can answer. Add it in <a href="#settings">Settings</a>, or pick another AI under "Answer with".</p>
+            <p>Or try one of these:</p>
+            <div id="starters" class="field-row">
+              <button type="button" class="btn" data-prompt="Teach me the 3 main ideas from my sources in plain language.">Teach me the 3 main ideas</button>
+              <button type="button" class="btn" data-prompt="Quiz me with 5 questions and explain each answer.">Quiz me with 5 questions</button>
+              <button type="button" class="btn" data-prompt="Create a 30 minute revision plan based on my sources.">Make a 30 minute revision plan</button>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="entry ask">
         <div class="margin"></div>
-        <div id="chat-slot"></div>
+        <div id="chat-slot">
+          <form id="ask-form" class="ask-form">
+            <div class="ask-row">
+              <textarea id="chat-input" class="hand" rows="1" placeholder="Ask a question" aria-label="Your question"></textarea>
+              <button type="submit" id="send-btn" class="btn btn-ask">Ask</button>
+            </div>
+            <div class="options">
+              <div id="source-filter-row">
+                <label for="source-filter">Ask about</label>
+                <select id="source-filter" class="field"></select>
+              </div>
+              <div>
+                <label for="engine">Answer with</label>
+                <select id="engine" class="field"><option value="">NVIDIA</option></select>
+              </div>
+              <div>
+                <label for="mode">Mode</label>
+                <select id="mode" class="field">
+                  <option value="">Normal</option>
+                  <option value="code">Code</option>
+                  <option value="maths">Maths</option>
+                  <option value="theory">Theory</option>
+                </select>
+              </div>
+            </div>
+          </form>
+        </div>
       </div>
     </div>
-  </main>
-
-  <!-- Start, shown while a chat has no questions yet -->
-  <main id="view-start" class="view sheet start" tabindex="-1" hidden>
-    <div>
-      <h1 class="hand">What are you studying today?</h1>
-      <p class="lead">Add your videos or notes, then ask anything. Every answer shows where it came from.</p>
-    </div>
-    <ol class="steps">
-      <li>
-        <span class="step-number" aria-hidden="true">1</span>
-        <div class="step">
-          <h2>Connect an AI</h2>
-          <p id="key-ready" hidden>NVIDIA is connected. You can change it in <a href="#settings">Settings</a>.</p>
-          <div id="key-missing">
-            <p>Get a free NVIDIA key at <a href="https://build.nvidia.com" target="_blank" rel="noopener">build.nvidia.com</a> and paste it here. You only do this once.</p>
-            <div class="field-row">
-              <input type="password" id="api-key-input" class="field" placeholder="nvapi-..." aria-label="NVIDIA key" autocomplete="off" />
-              <button type="button" id="api-key-save" class="btn btn-primary">Save key</button>
-            </div>
-            <p id="api-hint" class="small" role="status"></p>
-          </div>
-        </div>
-      </li>
-      <li>
-        <span class="step-number" aria-hidden="true">2</span>
-        <div class="step">
-          <h2>Add your sources</h2>
-          <p id="sources-ready" hidden></p>
-          <div class="field-row">
-            <input type="url" id="start-playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
-            <button type="button" id="start-add-playlist" class="btn btn-primary">Add playlist</button>
-            <button type="button" id="start-upload" class="btn">Upload files</button>
-          </div>
-          <p class="small">Files can be PDF, Word, TXT or MD.</p>
-        </div>
-      </li>
-      <li>
-        <span class="step-number" aria-hidden="true">3</span>
-        <div class="step">
-          <h2>Ask your question</h2>
-          <div id="start-slot">
-            <form id="ask-form" class="ask-form">
-              <div class="ask-row">
-                <textarea id="chat-input" class="hand" rows="1" placeholder="Ask a question" aria-label="Your question"></textarea>
-                <button type="submit" id="send-btn" class="btn btn-ask">Ask</button>
-              </div>
-              <div class="options">
-                <div id="source-filter-row">
-                  <label for="source-filter">Ask about</label>
-                  <select id="source-filter" class="field"></select>
-                </div>
-                <div>
-                  <label for="engine">Answer with</label>
-                  <select id="engine" class="field"><option value="">NVIDIA</option></select>
-                </div>
-                <div>
-                  <label for="mode">Mode</label>
-                  <select id="mode" class="field">
-                    <option value="">Normal</option>
-                    <option value="code">Code</option>
-                    <option value="maths">Maths</option>
-                    <option value="theory">Theory</option>
-                  </select>
-                </div>
-              </div>
-              <p id="mode-hint" class="small"></p>
-            </form>
-          </div>
-          <p>Or try one of these:</p>
-          <div id="starters" class="field-row">
-            <button type="button" class="btn" data-prompt="Teach me the 3 main ideas from my sources in plain language.">Teach me the 3 main ideas</button>
-            <button type="button" class="btn" data-prompt="Quiz me with 5 questions and explain each answer.">Quiz me with 5 questions</button>
-            <button type="button" class="btn" data-prompt="Create a 30 minute revision plan based on my sources.">Make a 30 minute revision plan</button>
-          </div>
-        </div>
-      </li>
-    </ol>
   </main>
 
   <!-- Sources -->
@@ -127,12 +146,16 @@
         <input type="url" id="playlist-url" class="field" placeholder="Paste a YouTube playlist link" aria-label="YouTube playlist link" />
         <button type="button" id="load-playlist" class="btn btn-primary">Add playlist</button>
       </div>
-      <div class="loading-row">
-        <div id="playlist-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-        <button type="button" id="cancel-playlist" class="btn" hidden>Pause</button>
-        <button type="button" id="retry-playlist" class="btn" hidden>Continue loading</button>
+      <div id="playlist-loading-slot">
+        <div id="playlist-loading" class="loading">
+          <div class="loading-row">
+            <div id="playlist-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+            <button type="button" id="cancel-playlist" class="btn" hidden>Pause</button>
+            <button type="button" id="retry-playlist" class="btn" hidden>Continue loading</button>
+          </div>
+          <div id="playlist-progress" class="progress" aria-hidden="true" hidden></div>
+        </div>
       </div>
-      <div id="playlist-progress" class="progress" aria-hidden="true" hidden></div>
       <div class="list-head" aria-hidden="true"><span>Video</span><span>Length</span><span>Status</span></div>
       <div id="video-list" class="source-list"></div>
       <p id="videos-empty">No videos yet. Paste a playlist link above to add some.</p>
@@ -147,16 +170,19 @@
         <button type="button" class="btn btn-primary" id="browse-files">Upload files</button>
         <input type="file" id="file-input" multiple accept=".pdf,.docx,.txt,.md" hidden />
       </div>
-      <div id="upload-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="upload-status-slot">
+        <div id="upload-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
+      </div>
       <div id="file-list" class="source-list"></div>
       <p>Have a PowerPoint? <a href="https://www.ilovepdf.com/powerpoint_to_pdf" target="_blank" rel="noopener">Turn it into a PDF first</a></p>
+      <p>These sources belong to <strong id="sources-owner"></strong> only. All its chats use them.</p>
     </section>
   </main>
 
   <!-- Past chats -->
   <main id="view-past-chats" class="view" tabindex="-1" hidden>
     <div class="view-head">
-      <h1>Past chats</h1>
+      <h1 id="past-title">Past chats</h1>
       <p>Saved on this computer only</p>
     </div>
     <div id="chats-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -185,7 +211,7 @@
       </section>
       <section class="slip" aria-labelledby="clear-title">
         <h2 id="clear-title">Remove all sources</h2>
-        <p id="clear-text"></p>
+        <p id="clear-text">Removes the videos and files of all your sessions. Your past chats and your key stay.</p>
         <button type="button" id="settings-clear-sources" class="btn btn-danger">Remove all sources</button>
       </section>
     </div>
@@ -200,6 +226,17 @@
       <a id="proof-link" class="btn btn-primary" target="_blank" rel="noopener"></a>
       <button type="button" id="proof-close" class="btn">Close</button>
     </div>
+  </dialog>
+
+  <dialog id="rename" class="slip proof" aria-labelledby="rename-title">
+    <form id="rename-form" method="dialog">
+      <h2 id="rename-title">Rename session</h2>
+      <input type="text" id="rename-input" class="field" maxlength="80" aria-label="Session name" autocomplete="off" required />
+      <div class="field-row">
+        <button type="submit" class="btn btn-primary" value="save">Save name</button>
+        <button type="submit" class="btn" value="" formnovalidate>Cancel</button>
+      </div>
+    </form>
   </dialog>
 
   <div id="resume-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="resume-modal-title" aria-describedby="resume-modal-summary" aria-hidden="true">

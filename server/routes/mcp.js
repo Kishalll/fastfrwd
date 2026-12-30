@@ -20,7 +20,7 @@ const SEARCH_TOOL = {
 };
 
 async function searchLibrary(library, question) {
-  const found = await findPassages(question, undefined, library.sourceId);
+  const found = await findPassages(question, undefined, library.sourceIds);
   return found.map((passage) => {
     // Keep the numbers of passages the tool has already seen
     let index = library.passages.findIndex(p => p.id === passage.id);

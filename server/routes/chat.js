@@ -1,32 +1,41 @@
 /**
- * Chat Routes — Streaming AI chat with RAG
+ * Chat Routes, for the chats of one session
  */
 
 import { Router } from 'express';
-import vectorStore from '../services/vectorStore.js';
-import { parseEngine, listAgents } from '../services/agents.js';
+import { parseEngine } from '../services/agents.js';
 import { processMessage, citedSources, MODES } from '../services/ragEngine.js';
 import { addExchange, getConversation, listChats, deleteChat } from '../services/chats.js';
+import { getSession, sourcesOf, touchSession } from '../services/sessions.js';
 
 const router = Router();
 
+const isInOtherSession = (chatId, session) => {
+  const chat = getConversation(chatId);
+  return Boolean(chat.id) && chat.sessionId !== session.id;
+};
+
 /**
- * POST /api/chat/message
+ * POST /api/sessions/:sessionId/chat/message
  * Send a message and receive a streaming response
- * Body: { message, sessionId, apiKey, sourceId?, engine?, mode? }
+ * Body: { message, chatId, apiKey, sourceId?, engine?, mode? }
  * engine is "opencode:some/model" for an AI tool on this computer, NVIDIA answers without it
  */
 router.post('/message', async (req, res) => {
-  const { message, sessionId, apiKey, sourceId, engine, mode } = req.body;
+  const { session } = req;
+  const { message, chatId, apiKey, sourceId, engine, mode } = req.body;
   const agent = engine ? parseEngine(engine) : null;
 
   if (!message) return res.status(400).json({ error: 'Message is required' });
-  if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
+  if (!chatId) return res.status(400).json({ error: 'Chat ID is required' });
   if (engine && !agent) return res.status(400).json({ error: 'Unknown AI tool' });
   if (mode && !MODES.has(mode)) return res.status(400).json({ error: 'Unknown mode' });
   if (!agent && !apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
 
-  if (sourceId && !vectorStore.hasSource(sourceId)) {
+  if (isInOtherSession(chatId, session)) return res.status(404).json({ error: 'That chat belongs to another session' });
+
+  const sourceIds = sourcesOf(session).map(s => s.id);
+  if (sourceId && !sourceIds.includes(sourceId)) {
     return res.status(404).json({ error: 'That source is no longer loaded. Pick another one or ask all sources.' });
   }
 
@@ -40,7 +49,7 @@ router.post('/message', async (req, res) => {
   const elapsed = () => Math.round(performance.now() - startedAt);
 
   try {
-    const { stream, passages, timings } = await processMessage(sessionId, message, apiKey, sourceId, agent, mode);
+    const { stream, passages, timings } = await processMessage(chatId, message, { apiKey, sourceIds, sourceId, agent, mode });
 
     let fullResponse = '';
     for await (const token of stream) {
@@ -52,7 +61,11 @@ router.post('/message', async (req, res) => {
     // Known only now: the sources the answer cited
     const sources = citedSources(fullResponse, passages);
     res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
-    if (fullResponse) addExchange(sessionId, message, fullResponse, sources, mode);
+    // The session can be deleted while the answer is written
+    if (fullResponse && getSession(session.id)) {
+      addExchange(chatId, message, fullResponse, sources, mode, session.id);
+      touchSession(session);
+    }
 
     timings.total = elapsed();
     console.log(`Chat timings (ms): ${Object.entries(timings).map(([step, ms]) => `${step} ${ms}`).join(', ')}`);
@@ -68,37 +81,30 @@ router.post('/message', async (req, res) => {
 });
 
 /**
- * GET /api/chat/engines
- * AI tools on this computer that can write answers instead of NVIDIA
- */
-router.get('/engines', async (req, res) => {
-  res.json({ agents: await listAgents() });
-});
-
-/**
- * GET /api/chat/history?sessionId=...
+ * GET /api/sessions/:sessionId/chat/history?chatId=...
  * The messages and mode of one chat, to show it again
  */
 router.get('/history', (req, res) => {
-  const { sessionId } = req.query;
-  if (!sessionId) return res.status(400).json({ error: 'Session ID is required' });
-  const { messages, mode } = getConversation(sessionId);
+  const { chatId } = req.query;
+  if (!chatId) return res.status(400).json({ error: 'Chat ID is required' });
+  if (isInOtherSession(chatId, req.session)) return res.status(404).json({ error: 'That chat belongs to another session' });
+  const { messages, mode } = getConversation(chatId);
   res.json({ messages, mode });
 });
 
 /**
- * GET /api/chat/chats
+ * GET /api/sessions/:sessionId/chat/chats
  * Saved chats for the list, last used first
  */
 router.get('/chats', (req, res) => {
-  res.json({ chats: listChats() });
+  res.json({ chats: listChats(req.session.id) });
 });
 
 /**
- * DELETE /api/chat/chats/:id
+ * DELETE /api/sessions/:sessionId/chat/chats/:id
  */
 router.delete('/chats/:id', (req, res) => {
-  if (!deleteChat(req.params.id)) return res.status(404).json({ error: 'That chat is already gone' });
+  if (isInOtherSession(req.params.id, req.session) || !deleteChat(req.params.id)) return res.status(404).json({ error: 'That chat is already gone' });
   res.json({ message: 'Chat deleted' });
 });
 

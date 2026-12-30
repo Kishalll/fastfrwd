@@ -17,7 +17,7 @@ test('AI tools are checked once, before the server opens', async (t) => {
   assert.equal(checks(), 1);
 
   for (let i = 0; i < 2; i++) {
-    const { agents } = await (await fetch(`http://127.0.0.1:${port}/api/chat/engines`)).json();
+    const { agents } = await (await fetch(`http://127.0.0.1:${port}/api/engines`)).json();
     assert.deepEqual(agents, [{ id: 'opencode', name: 'OpenCode', models: ['opencode/deepseek-v4.1-flash-free', 'opencode/test-free'] }]);
   }
   assert.equal(checks(), 1);
