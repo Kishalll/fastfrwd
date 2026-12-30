@@ -72,6 +72,39 @@ agents.codex = {
   silenceMs: 120000,
 };
 
+agents.antigravity = {
+  name: 'Antigravity',
+  command: 'agy',
+  args: ['acp', '--disable-telemetry', '--agent', 'tutor'],
+  ask: askOverAcp,
+  modelArgs: ['models'],
+  readModels: (output) => output.split('\n').map(line => line.split('\t')[0].trim()),
+  allowedModel: /^gemini-[\w.-]+$/,
+  login: 'agy acp --login',
+  silenceMs: 90000,
+  // Its own home folder keeps out the user's settings and rules. The login still works.
+  env: (dir) => ({ HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home') }),
+  configPath: join('home', '.gemini', 'config', 'agents', 'tutor.md'),
+  // Without the default components it has no file, command or web tools at all
+  config: `---
+name: tutor
+description: Answers questions from the student's library
+excludeDefaultComponents: true
+mcpServers:
+  - name: fastfrwd
+---
+You are a tutor. Follow the rules in the message.
+To use search_library, call call_mcp_tool with ServerName "fastfrwd", ToolName "search_library" and Arguments {"question": "..."}.
+Never write that something is not in the sources unless you searched for it with search_library in this turn, even if you already know the answer.
+`,
+  // If it ever ignores that file it gets every tool back, so anything else stops it
+  tools: ['call_mcp_tool', 'manage_task', 'list_resources', 'read_resource'],
+  // It asks before every call. Only the library search gets a yes.
+  approves: ({ name, args }) => name === 'call_mcp_tool' && args?.ServerName === 'fastfrwd' && args.ToolName === 'search_library',
+  notice: /^\s*⚠ (.+?)\s*$/, // its own warnings arrive as part of the answer
+  history: ['conversations', 'brain'].map(name => join('home', '.gemini', 'antigravity-cli', name)),
+};
+
 // Library access for the question being answered: secret -> { passages, sourceId }
 export const openLibraries = new Map();
 const connections = new Map();
@@ -94,7 +127,7 @@ function prepare(id) {
   if (agent.config) {
     const configPath = join(folder(id), agent.configPath);
     fs.mkdirSync(join(configPath, '..'), { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(agent.config, null, 2));
+    fs.writeFileSync(configPath, typeof agent.config === 'string' ? agent.config : JSON.stringify(agent.config, null, 2));
   }
   const { NVIDIA_API_KEY, ...env } = process.env; // not theirs to use
   return { cwd: work, env: { ...env, ...agent.env?.(folder(id)) } };
@@ -127,6 +160,7 @@ function connect(id) {
   if (connections.has(id)) return connections.get(id);
 
   const agent = agents[id];
+  for (const path of agent.history || []) fs.rmSync(join(folder(id), path), { recursive: true, force: true }); // old chats, never read again
   const child = start(id, agent.args);
   const waiting = new Map(); // request id -> { resolve, reject }
   const listeners = new Map(); // session id -> called on every sign of life
@@ -161,9 +195,10 @@ function connect(id) {
     } else if (method === 'session/update') {
       listeners.get(params.sessionId)?.(params.update);
     } else if (method === 'session/request_permission') {
-      // The library search is allowed in the settings, so this is always something else
-      const refuse = params.options?.find(option => option.kind === 'reject_once');
-      send({ id: messageId, result: { outcome: refuse ? { outcome: 'selected', optionId: refuse.optionId } : { outcome: 'cancelled' } } });
+      // Tools without "approves" have the library search allowed in their settings, so this is something else
+      const kind = agent.approves?.(params.toolCall) ? 'allow_once' : 'reject_once';
+      const choice = params.options?.find(option => option.kind === kind);
+      send({ id: messageId, result: { outcome: choice ? { outcome: 'selected', optionId: choice.optionId } : { outcome: 'cancelled' } } });
     } else if (messageId !== undefined) {
       send({ id: messageId, error: { code: -32601, message: 'Not supported' } });
     }
@@ -201,7 +236,7 @@ function toPrompt(messages) {
   const history = chat.slice(0, -1).map(m => `${m.role === 'user' ? 'Student' : 'You'}: ${m.content}`).join('\n\n');
   return [
     text(messages.filter(m => m.role === 'system')),
-    'If the passages above do not cover the question, call the search_library tool with a full question to find more. Tag what you take from its passages in the same way. Every other tool is blocked, so do not try to use one: no files, no commands, no web. Do not mention tools or searching, only write the answer. Write maths and arrows as plain text, the chat cannot show LaTeX.',
+    'The passages above are only a first search. If they miss any topic in the question, you must call the search_library tool for that topic, with a full question, before you say it is not in the sources or answer from general knowledge. Tag what you take from its passages in the same way. Every other tool is blocked, so do not try to use one: no files, no commands, no web. Do not mention tools or searching, only write the answer. Write maths and arrows as plain text, the chat cannot show LaTeX.',
     history && `CHAT SO FAR:\n\n${history}`,
     `QUESTION:\n${chat.at(-1).content}`,
   ].filter(Boolean).join('\n\n---\n\n');
@@ -265,6 +300,8 @@ async function* askOverAcp({ id, model, prompt, libraryUrl }) {
   const agent = agents[id];
   const connection = connect(id);
   const pieces = [];
+  let notice;
+  let answered = false;
   let wake = () => {};
   let silence;
   const orSilence = (promise) => Promise.race([promise, new Promise((resolve, reject) => {
@@ -284,7 +321,14 @@ async function* askOverAcp({ id, model, prompt, libraryUrl }) {
     await orSilence(connection.request('session/set_config_option', { sessionId, configId: 'model', value: model }));
 
     connection.listeners.set(sessionId, (update) => {
-      if (update.sessionUpdate === 'agent_message_chunk' && update.content.text) pieces.push(update.content.text);
+      if (update.sessionUpdate === 'tool_call' && agent.tools && !agent.tools.includes(update.name)) {
+        connection.listeners.delete(sessionId);
+        connection.close(`${agent.name} tried to use ${update.name}, so it was stopped.`);
+      }
+      const text = update.sessionUpdate === 'agent_message_chunk' && update.content.text;
+      const warning = text && agent.notice?.exec(text)?.[1];
+      if (warning) notice = warning;
+      else if (text) pieces.push(text);
       wake();
     });
 
@@ -298,10 +342,13 @@ async function* askOverAcp({ id, model, prompt, libraryUrl }) {
       .finally(() => { finished = true; wake(); });
 
     while (!finished || pieces.length > 0) {
-      if (pieces.length > 0) yield pieces.shift();
-      else await orSilence(new Promise((resolve) => { wake = resolve; }));
+      if (pieces.length > 0) {
+        answered = true;
+        yield pieces.shift();
+      } else await orSilence(new Promise((resolve) => { wake = resolve; }));
     }
     if (failure) throw failure;
+    if (notice && !answered) throw new Error(`${agent.name}: ${notice}`);
   } finally {
     connection.listeners.delete(sessionId);
   }

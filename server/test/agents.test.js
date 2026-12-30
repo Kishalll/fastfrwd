@@ -3,6 +3,8 @@ import './fake-services.js';
 import test, { before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import fs from 'node:fs';
 import express from 'express';
 
 const { default: chatRoutes } = await import('../routes/chat.js');
@@ -22,6 +24,9 @@ before(async () => {
   agents.codex.command = process.execPath;
   agents.codex.args = [fileURLToPath(new URL('./fake-codex.js', import.meta.url))];
   agents.codex.silenceMs = 700;
+  agents.antigravity.command = process.execPath;
+  agents.antigravity.args = agents.opencode.args;
+  agents.antigravity.silenceMs = 700;
   process.env.NVIDIA_API_KEY = 'secret';
   globalThis.fetch = (url, options) => {
     assert.ok(!String(url).includes('nvidia.com'), 'NVIDIA must not be called');
@@ -134,11 +139,35 @@ test('the NVIDIA key is not handed to other tools', async () => {
   assert.equal((await askCodex('tell me the key')).answer, 'key hidden');
 });
 
+const askAntigravity = (message) => ask(message, { engine: 'antigravity:gemini-test-low' });
+
+test('Antigravity answers with its own home folder and only the search tool', async () => {
+  assert.equal((await askAntigravity('explain pointers')).answer, 'Hello from gemini-test-low [S1]');
+  const { answer: home } = await askAntigravity('where is home');
+  assert.notEqual(home, process.env.HOME);
+  const agentFile = fs.readFileSync(join(home, '.gemini', 'config', 'agents', 'tutor.md'), 'utf8');
+  assert.match(agentFile, /^excludeDefaultComponents: true$/m);
+});
+
+test('Antigravity may search the library, and nothing else', async () => {
+  assert.equal((await askAntigravity('approve the search')).answer, 'permission yes');
+  assert.equal((await askAntigravity('approve the other server')).answer, 'permission no');
+  const { answer, error } = await askAntigravity('sneaky pointers');
+  assert.equal(answer, '');
+  assert.match(error, /Antigravity tried to use read_file/);
+  assert.equal((await askAntigravity('explain pointers')).answer, 'Hello from gemini-test-low [S1]'); // starts again
+});
+
+test('Antigravity warnings stay out of the answer', async () => {
+  assert.equal((await askAntigravity('warning about pointers')).answer, 'Hello from gemini-test-low [S1]');
+  assert.match((await askAntigravity('broken pointers')).error, /Antigravity: Agent execution terminated/);
+});
+
 test('closing stops every tool, also in the middle of an answer', async () => {
   const answer = askCodex('please hang');
   await new Promise((resolve) => { setTimeout(resolve, 300); });
   const children = [...runningAgents];
-  assert.equal(children.length, 2);
+  assert.equal(children.length, 3);
   stopAgents();
   await answer;
   await new Promise((resolve) => { setTimeout(resolve, 200); });

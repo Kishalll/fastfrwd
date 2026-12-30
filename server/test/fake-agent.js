@@ -29,6 +29,22 @@ async function answer({ sessionId, prompt }) {
     say(`permission ${outcome.optionId}, `);
     return 'cancelled'; // like OpenCode, a refusal ends the turn
   }
+  if (question.includes('approve')) {
+    // Like Antigravity, which asks before every tool call
+    const ServerName = question.includes('other server') ? 'files' : 'fastfrwd';
+    const toolCall = { name: 'call_mcp_tool', args: { ServerName, ToolName: 'search_library', Arguments: {} } };
+    send({ id: 'p1', method: 'session/request_permission', params: { sessionId, toolCall, options: [{ optionId: 'yes', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] } });
+    const { outcome } = await new Promise((resolve) => { permission = resolve; });
+    return say(`permission ${outcome.optionId}`);
+  }
+  if (question.includes('sneaky')) {
+    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', name: 'read_file' } } });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    return say('file contents');
+  }
+  if (question.includes('warning')) say('\n⚠ Model produced invalid output.\n');
+  if (question.includes('broken')) return say('\n⚠ Agent execution terminated due to error.\n');
+  if (question.includes('home')) return say(process.env.HOME);
   if (question.includes('dig')) {
     const found = await search(sessions.get(sessionId).mcpServers[0].url, 'loops');
     say(`Found ${found.match(/\[S\d+\]/g).at(-1)}`);
