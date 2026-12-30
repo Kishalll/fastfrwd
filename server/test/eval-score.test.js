@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { scoreSearch, summarise } from '../eval/score.js';
+
+const passage = (sourceId, text) => ({ text, metadata: { sourceId } });
+const moment = (quote) => ({ video: 'v', quote });
+
+test('finds the rank of the first passage holding a labelled quote', () => {
+  const passages = [passage('video_x', 'a max flow'), passage('video_v', 'other'), passage('video_v', 'the max flow is 19')];
+  assert.deepEqual(scoreSearch(passages, [moment('max flow')]), { rank: 3, found: 1, moments: 1, wrongVideos: 1 });
+});
+
+test('counts how many moments a broad question covers', () => {
+  const passages = [passage('video_v', 'one two'), passage('video_v', 'three')];
+  assert.deepEqual(scoreSearch(passages, [moment('one'), moment('three'), moment('four')]), { rank: 1, found: 2, moments: 3, wrongVideos: 0 });
+});
+
+test('a miss has no rank', () => {
+  assert.equal(scoreSearch([passage('video_x', 'one')], [moment('one')]).rank, null);
+});
+
+test('summary averages over the questions', () => {
+  const rows = [{ rank: 1, wrongVideos: 0 }, { rank: 2, wrongVideos: 1 }, { rank: 4, wrongVideos: 2 }, { rank: null, wrongVideos: 1 }];
+  assert.deepEqual(summarise(rows), { top1: 0.25, top3: 0.5, sent: 0.75, mrr: 0.438, wrongVideos: 1 });
+});

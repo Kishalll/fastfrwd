@@ -25,8 +25,11 @@ router.post('/message', async (req, res) => {
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders();
 
+  const startedAt = performance.now();
+  const elapsed = () => Math.round(performance.now() - startedAt);
+
   try {
-    const { stream, sources } = await processMessage(sessionId, message, apiKey);
+    const { stream, sources, timings } = await processMessage(sessionId, message, apiKey);
 
     // Send retrieved sources first
     res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
@@ -55,6 +58,7 @@ router.post('/message', async (req, res) => {
             const parsed = JSON.parse(data);
             const token = parsed.choices?.[0]?.delta?.content;
             if (token) {
+              timings.firstWord ??= elapsed();
               fullResponse += token;
               res.write(`event: token\ndata: ${JSON.stringify({ token })}\n\n`);
             }
@@ -67,8 +71,11 @@ router.post('/message', async (req, res) => {
 
     addExchange(sessionId, message, fullResponse, sources);
 
+    timings.total = elapsed();
+    console.log(`Chat timings (ms): ${Object.entries(timings).map(([step, ms]) => `${step} ${ms}`).join(', ')}`);
+
     // Send completion event
-    res.write(`event: done\ndata: ${JSON.stringify({ fullLength: fullResponse.length })}\n\n`);
+    res.write(`event: done\ndata: ${JSON.stringify({ fullLength: fullResponse.length, timings })}\n\n`);
 
   } catch (err) {
     res.write(`event: error\ndata: ${JSON.stringify({ message: err.message })}\n\n`);

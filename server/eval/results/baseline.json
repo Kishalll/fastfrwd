@@ -1,0 +1,88 @@
+{
+  "chunks": 99,
+  "scores": {
+    "top1": 0.308,
+    "top3": 0.692,
+    "sent": 0.846,
+    "mrr": 0.505,
+    "wrongVideos": 2.385,
+    "broadMoments": "8/11",
+    "offTopicBadges": 6.5
+  },
+  "ranks": {
+    "1": 1,
+    "2": null,
+    "3": 3,
+    "4": null,
+    "5": 1,
+    "6": 5,
+    "7": 1,
+    "8": 2,
+    "9": 1,
+    "10": 2,
+    "11": 5,
+    "12": 2,
+    "13": 3
+  },
+  "timings": {
+    "rewrite": {
+      "median": 0,
+      "slowest": 431
+    },
+    "embed": {
+      "median": 10,
+      "slowest": 12
+    },
+    "semantic": {
+      "median": 0,
+      "slowest": 0
+    },
+    "bm25": {
+      "median": 17,
+      "slowest": 37
+    },
+    "merge": {
+      "median": 0,
+      "slowest": 0
+    },
+    "rerank": {
+      "median": 1257,
+      "slowest": 1293
+    },
+    "firstWord": {
+      "median": 1788,
+      "slowest": 2333
+    },
+    "total": {
+      "median": 3841,
+      "slowest": 6070
+    }
+  },
+  "offTopic": [
+    {
+      "id": 14,
+      "badges": [
+        "Warshall's Algorithm to Find Path Matrix",
+        "But what is a neural network? | Deep learning chapter 1",
+        "Gradient descent, how neural networks learn | Deep Learning Chapter 2",
+        "Backpropagation, intuitively | Deep Learning Chapter 3",
+        "Transformers, the tech behind LLMs | Deep Learning Chapter 5",
+        "Large Language Models explained briefly",
+        "How might LLMs store facts | Deep Learning Chapter 7"
+      ],
+      "answer": "I don't have any information about banana bread recipes in my knowledge base — I specialize in teaching concepts about neural networks, deep learning, and algorithms (like transformers, backpropagation, and Warshall's algorithm).\n\nIf you're interested in learning about how neural networks work, how LLMs are trained, or graph algorithms, I'd be happy to help with those topics!"
+    },
+    {
+      "id": 15,
+      "badges": [
+        "Ford Fulkerson algorithm for Maximum Flow Problem Example",
+        "Attention in transformers, step-by-step | Deep Learning Chapter 6",
+        "Depth First Search Algorithm on Undirected Graph Example",
+        "Transformers, the tech behind LLMs | Deep Learning Chapter 5",
+        "Backpropagation calculus | Deep Learning Chapter 4",
+        "How might LLMs store facts | Deep Learning Chapter 7"
+      ],
+      "answer": "I don't have specific content about **Dijkstra's algorithm** or **Bellman-Ford algorithm** in the provided knowledge base. The graph-related content I do have covers:\n\n1. **Depth First Search (DFS)** on undirected graphs — from the video *\"Depth First Search Algorithm on Undirected Graph Example\"*\n2. **Ford-Fulkerson algorithm** for Maximum Flow — from the video *\"Ford Fulkerson algorithm for Maxi"
+    }
+  ]
+}

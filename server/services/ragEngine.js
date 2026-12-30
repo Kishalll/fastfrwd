@@ -49,10 +49,22 @@ export function getConversation(sessionId) {
   return conversations.get(sessionId);
 }
 
+// Notes how many milliseconds passed since the previous step
+function startTimer() {
+  const timings = {};
+  let last = performance.now();
+  const lap = (step) => {
+    const now = performance.now();
+    timings[step] = Math.round(now - last);
+    last = now;
+  };
+  return { timings, lap };
+}
+
 /**
  * Turn a follow-up like "explain that again" into a question that can be searched
  */
-async function toSearchQuestion(history, userMessage, apiKey) {
+export async function toSearchQuestion(history, userMessage, apiKey) {
   if (history.length === 0) return userMessage;
 
   const chat = history.slice(-4).map(m => `${m.role}: ${m.content.slice(0, 1000)}`).join('\n\n');
@@ -74,12 +86,15 @@ async function toSearchQuestion(history, userMessage, apiKey) {
 /**
  * Find the passages that best match a question
  */
-async function findPassages(question) {
-  const bySimilarity = vectorStore.search(await embedQuery(question), vectorStore.size);
-  const candidates = mergeRankings([
-    bySimilarity.slice(0, SEARCH_DEPTH),
-    bm25Search(bySimilarity, question, SEARCH_DEPTH),
-  ], RERANK_COUNT);
+export async function findPassages(question, lap = () => {}) {
+  const embedding = await embedQuery(question);
+  lap('embed');
+  const bySimilarity = vectorStore.search(embedding, vectorStore.size);
+  lap('semantic');
+  const byKeyword = bm25Search(bySimilarity, question, SEARCH_DEPTH);
+  lap('bm25');
+  const candidates = mergeRankings([bySimilarity.slice(0, SEARCH_DEPTH), byKeyword], RERANK_COUNT);
+  lap('merge');
 
   try {
     const scores = await rerank(question, candidates.map(c => c.text));
@@ -92,6 +107,8 @@ async function findPassages(question) {
   } catch (err) {
     console.warn(`Reranking failed: ${err.message}`);
     return candidates.slice(0, MAX_PASSAGES);
+  } finally {
+    lap('rerank');
   }
 }
 
@@ -105,11 +122,14 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   // 1. Retrieve relevant context from vector store
   let contextText = '';
   let retrievedSources = [];
+  const { timings, lap } = startTimer();
 
   const asksForSourceList = /\b(source|sources|what can you access|available sources|knowledge base|what do you have)\b/i.test(userMessage);
 
   if (vectorStore.size > 0) {
-    const results = await findPassages(await toSearchQuestion(conversation.messages, userMessage, apiKey));
+    const question = await toSearchQuestion(conversation.messages, userMessage, apiKey);
+    lap('rewrite');
+    const results = await findPassages(question, lap);
 
     const uniqueSourceMap = new Map();
     for (const r of results) {
@@ -191,6 +211,7 @@ export async function processMessage(sessionId, userMessage, apiKey) {
   return {
     stream,
     sources: retrievedSources,
+    timings,
     conversationLength: conversation.messages.length,
   };
 }

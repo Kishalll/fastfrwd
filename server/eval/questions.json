@@ -1,0 +1,222 @@
+[
+  {
+    "id": 1,
+    "type": "specific",
+    "question": "how much can they push through the very first path?",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "2:12",
+        "quote": "the bottleneck capacity will be eight"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "type": "specific",
+    "question": "how do i work out how much room is left on an edge",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "3:15",
+        "quote": "if you subtract flow from capacity"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "type": "specific",
+    "question": "on the path through C and D why do they only send 2 when the other edges are way bigger",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "4:06",
+        "quote": "I should consider the residual capacity"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "type": "specific",
+    "question": "when are you allowed to go the wrong way along an arrow?",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "5:46",
+        "quote": "another one is non zero backward edge"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "type": "specific",
+    "question": "whats the total after the path that uses the reverse edge",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "7:25",
+        "quote": "will become 14"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "type": "specific",
+    "question": "how can i check i didnt mess up the numbers at a middle node",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "7:35",
+        "quote": "should have the same inflow and outflow"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "type": "specific",
+    "question": "how do you know when youre done and there are no more paths",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "12:00",
+        "quote": "I cannot suggest any other augmenting path"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "type": "specific",
+    "question": "whats the final max flow they get",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "12:08",
+        "quote": "the answer will be 19"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "type": "broad",
+    "question": "can you summarise the ford fulkerson example for me",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "0:43",
+        "quote": "flow is equal to 0"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "2:12",
+        "quote": "the bottleneck capacity will be eight"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "12:08",
+        "quote": "the answer will be 19"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "type": "broad",
+    "question": "walk me through all the paths they pick in order",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "1:33",
+        "quote": "at first we are selecting a path"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "3:41",
+        "quote": "next augmenting path is s C D T"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "5:03",
+        "quote": "now next part we are selecting"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "8:42",
+        "quote": "considering the path like is a D be T"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "10:44",
+        "quote": "I can select another path like this"
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "type": "broad",
+    "question": "give me a short quiz on how max flow works",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "3:15",
+        "quote": "if you subtract flow from capacity"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "6:23",
+        "quote": "now let me find out the bottleneck factor"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "7:35",
+        "quote": "should have the same inflow and outflow"
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "type": "follow-up",
+    "after": 2,
+    "question": "ok so how does that tell me how much the whole path can take?",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "6:40",
+        "quote": "I think four is our bottleneck factor"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "2:12",
+        "quote": "the bottleneck capacity will be eight"
+      },
+      {
+        "video": "3LG-My_MoWc",
+        "time": "9:14",
+        "quote": "the bottleneck capacity would be 2 here"
+      }
+    ],
+    "searchAs": "How does the residual capacity of individual edges determine the maximum flow that can be pushed through an entire augmenting path?"
+  },
+  {
+    "id": 13,
+    "type": "follow-up",
+    "after": 4,
+    "question": "so why couldnt they do that at the end?",
+    "moments": [
+      {
+        "video": "3LG-My_MoWc",
+        "time": "11:52",
+        "quote": "backward movement is not possible"
+      }
+    ],
+    "searchAs": "So why couldn't they go backwards along that edge at the end?"
+  },
+  {
+    "id": 14,
+    "type": "off-topic",
+    "question": "whats a good banana bread recipe"
+  },
+  {
+    "id": 15,
+    "type": "off-topic",
+    "question": "whats the difference between dijkstra and bellman ford"
+  }
+]

@@ -1,0 +1,152 @@
+/**
+ * Search quality test. Uses the real models and real videos, in its own data folder.
+ *
+ *   npm run eval -- baseline            save the scores as results/baseline.json
+ *   npm run eval -- step-b baseline     same, and compare with an earlier run
+ *   npm run eval -- try baseline --search-only     no chat calls
+ */
+
+import fs from 'node:fs';
+import { join } from 'node:path';
+import express from 'express';
+import { scoreSearch, summarise } from './score.js';
+
+const here = import.meta.dirname;
+const dataDir = join(here, '..', 'data', 'eval');
+process.env.FASTFRWD_DATA_DIR = dataDir; // set before the store loads, so real sources are never touched
+
+const { getVideoTranscript } = await import('../services/youtube.js');
+const { chunkText } = await import('../services/chunker.js');
+const { generateEmbeddings } = await import('../services/localModels.js');
+const { default: store } = await import('../services/vectorStore.js');
+const { findPassages, toSearchQuestion, addExchange, getConversation } = await import('../services/ragEngine.js');
+const { default: chatRoutes } = await import('../routes/chat.js');
+
+const args = process.argv.slice(2);
+const searchOnly = args.includes('--search-only');
+const [name = 'latest', compareWith] = args.filter((a) => !a.startsWith('--'));
+const apiKey = process.env.NVIDIA_API_KEY;
+const resultPath = (run) => join(here, 'results', `${run}.json`);
+const readJson = (path) => JSON.parse(fs.readFileSync(path, 'utf-8'));
+const questionsPath = join(here, 'questions.json');
+const questions = readJson(questionsPath);
+
+// Captions are downloaded once, so every run searches the same text
+async function captionsFor({ id }) {
+  const path = join(dataDir, 'captions', `${id}.json`);
+  if (!fs.existsSync(path)) {
+    const transcript = await getVideoTranscript(id);
+    if (!transcript.success) throw new Error(`No captions for ${id}`);
+    fs.mkdirSync(join(dataDir, 'captions'), { recursive: true });
+    fs.writeFileSync(path, JSON.stringify(transcript));
+  }
+  return readJson(path);
+}
+
+async function buildIndex() {
+  store.clear();
+  const library = readJson(join(here, 'library.json'));
+  const transcripts = await Promise.all(library.map(captionsFor));
+  for (const [i, { id, title }] of library.entries()) {
+    const sourceId = `video_${id}`;
+    const chunks = chunkText(transcripts[i].text, { sourceId, sourceType: 'video', sourceName: title, videoId: id });
+    store.addSource(sourceId, { type: 'video', name: title }, chunks, await generateEmbeddings(chunks.map((c) => c.text)));
+  }
+}
+
+// Ask through the real chat route, so badges and timings are what a user gets
+let chatUrl;
+async function ask(sessionId, message) {
+  const res = await fetch(chatUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, message, apiKey }),
+    signal: AbortSignal.timeout(60000),
+  });
+  const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, type, data]) => [type, JSON.parse(data)]);
+  const last = (type) => events.findLast(([t]) => t === type)?.[1];
+  if (last('error')) throw new Error(last('error').message);
+  return {
+    answer: events.filter(([t]) => t === 'token').map(([, d]) => d.token).join(''),
+    badges: last('sources').map((s) => s.source),
+    timings: last('done').timings,
+  };
+}
+
+// The rewrite is saved once, so later runs compare the search and not the model's wording
+async function saveRewrites() {
+  for (const q of questions.filter((x) => x.after && !x.searchAs)) {
+    const first = questions.find((x) => x.id === q.after);
+    const session = `rewrite-${q.id}`;
+    await ask(session, first.question);
+    q.searchAs = await toSearchQuestion(getConversation(session).messages, q.question, apiKey);
+    fs.writeFileSync(questionsPath, `${JSON.stringify(questions, null, 2)}\n`);
+  }
+}
+
+async function runSearches() {
+  const rows = [];
+  for (const q of questions.filter((x) => x.moments)) {
+    rows.push({ id: q.id, type: q.type, ...scoreSearch(await findPassages(q.searchAs || q.question), q.moments) });
+  }
+  return rows;
+}
+
+async function runAnswers() {
+  const rows = [];
+  for (const q of questions) {
+    const session = `answer-${q.id}`;
+    if (q.after) {
+      const first = rows.find((r) => r.id === q.after); // asked earlier in this run
+      addExchange(session, questions.find((x) => x.id === q.after).question, first.answer, []);
+    }
+    rows.push({ id: q.id, type: q.type, ...await ask(session, q.question) });
+  }
+  return rows;
+}
+
+const median = (list) => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)];
+
+const app = express().use(express.json(), chatRoutes);
+const server = app.listen(0, '127.0.0.1');
+await new Promise((resolve) => { server.once('listening', resolve); });
+chatUrl = `http://127.0.0.1:${server.address().port}/message`;
+const log = console.log;
+console.log = () => {}; // the route logs a timing line per question
+
+await buildIndex();
+if (!searchOnly) await saveRewrites();
+const searches = await runSearches();
+const answers = searchOnly ? [] : await runAnswers();
+server.close();
+console.log = log;
+
+const broad = searches.filter((r) => r.type === 'broad');
+const offTopic = answers.filter((r) => r.type === 'off-topic');
+const timings = {};
+for (const step of new Set(answers.flatMap((r) => Object.keys(r.timings)))) {
+  const values = answers.map((r) => r.timings[step]);
+  timings[step] = { median: median(values), slowest: Math.max(...values) };
+}
+const result = {
+  chunks: store.size,
+  scores: {
+    ...summarise(searches),
+    broadMoments: `${broad.reduce((n, r) => n + r.found, 0)}/${broad.reduce((n, r) => n + r.moments, 0)}`,
+    ...(searchOnly ? {} : { offTopicBadges: offTopic.reduce((n, r) => n + r.badges.length, 0) / offTopic.length }),
+  },
+  ranks: Object.fromEntries(searches.map((r) => [r.id, r.rank])),
+  timings,
+  offTopic: offTopic.map(({ id, badges, answer }) => ({ id, badges, answer: answer.slice(0, 400) })),
+};
+fs.mkdirSync(join(here, 'results'), { recursive: true });
+fs.writeFileSync(resultPath(name), `${JSON.stringify(result, null, 2)}\n`);
+
+const before = compareWith && readJson(resultPath(compareWith));
+console.table(Object.fromEntries(Object.entries(result.scores).map(([key, value]) => [
+  key, before ? { [compareWith]: before.scores[key], [name]: value } : { [name]: value },
+])));
+console.table(Object.fromEntries(searches.map((r) => [
+  `Q${r.id} ${r.type}`, { ...(before && { [compareWith]: before.ranks[r.id] }), [name]: r.rank, found: `${r.found}/${r.moments}`, wrongVideos: r.wrongVideos },
+])));
+if (!searchOnly) console.table(timings);

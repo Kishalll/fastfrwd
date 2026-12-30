@@ -70,3 +70,8 @@ test('a failed or empty rewrite falls back to the typed question', async () => {
   }
   assert.deepEqual(fake.searched, ['explain loops', 'explain loops', 'explain loops']);
 });
+
+test('every search step is timed', async () => {
+  const { timings } = await processMessage('s6', 'explain pointers', 'key');
+  assert.deepEqual(Object.keys(timings), ['rewrite', 'embed', 'semantic', 'bm25', 'merge', 'rerank']);
+});

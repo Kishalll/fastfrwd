@@ -1,5 +1,5 @@
 import './temp-data.js';
-import test, { before, after, beforeEach } from 'node:test';
+import test, { before, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import chatRoutes from '../routes/chat.js';
@@ -22,6 +22,7 @@ const streamOf = (...pieces) => new Response(new ReadableStream({
 }));
 
 before(async () => {
+  mock.method(console, 'log', () => {}); // hide the timing lines
   globalThis.fetch = async (url, options) => {
     if (!String(url).includes('nvidia.com')) return realFetch(url, options);
     sentMessages = JSON.parse(options.body).messages;
@@ -105,4 +106,15 @@ test('the chat can be loaded again after a refresh', async () => {
   ]);
   const other = await (await realFetch(`${base}/history?sessionId=someone-else`)).json();
   assert.deepEqual(other.messages, []);
+});
+
+test('a finished reply reports how long each step took', async () => {
+  const res = await realFetch(`${base}/message`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId: 'timed', message: 'hi', apiKey: 'test' }),
+  });
+  const { timings } = JSON.parse((await res.text()).match(/event: done\ndata: (.*)/)[1]);
+  assert.equal(typeof timings.firstWord, 'number');
+  assert.ok(timings.total >= timings.firstWord);
 });

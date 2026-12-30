@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/index.js",
+    "eval": "node --env-file=.env server/eval/run.js",
     "test": "node --test \"server/test/*.test.js\"",
     "start": "concurrently \"npm run server\" \"npm run dev\""
   },
