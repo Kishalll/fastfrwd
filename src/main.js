@@ -47,14 +47,11 @@ const $$ = (sel) => document.querySelectorAll(sel);
 
 const els = {
   apiModal: $('#api-modal'),
-  apiModalCard: $('#api-modal .modal-card'),
   resumeModal: $('#resume-modal'),
-  resumeModalCard: $('#resume-modal .modal-card'),
   resumeModalSummary: $('#resume-modal-summary'),
   resumeNow: $('#resume-now'),
   resumeLater: $('#resume-later'),
   settingsModal: $('#settings-modal'),
-  settingsModalCard: $('#settings-modal .modal-card'),
   confirmModal: $('#confirm-modal'),
   confirmTitle: $('#confirm-title'),
   confirmMessage: $('#confirm-message'),
@@ -2094,10 +2091,6 @@ function hydrateSourceLists(sources) {
       });
     }
   }
-}
-
-function onInlineSourceRemoveClick(event) {
-  // Deprecated; kept for backward compatibility
 }
 
 function onVideoRowActionClick(event) {
