@@ -4,7 +4,7 @@
  */
 
 const CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-const CHAT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+export const CHAT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
 
 /**
  * Failed calls throw an error that carries the HTTP status

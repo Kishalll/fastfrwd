@@ -37,6 +37,7 @@ const state = {
     lastFocused: null,
   },
   agents: [], // AI tools on this computer
+  nvidiaModel: '',
 };
 let sourceSyncTimer = null;
 
@@ -138,10 +139,10 @@ const AI_NOTES = {
   antigravity: 'Uses your Google account',
 };
 const MODE_NOTES = {
-  '': 'Normal explains step by step.',
-  code: 'Code shows a working example first, then explains it.',
-  maths: 'Maths solves it in steps, then checks the result.',
-  theory: 'Theory explains the idea in words.',
+  '': 'Explains step by step',
+  code: 'Shows a working example first, then explains it',
+  maths: 'Solves it in steps, then checks the result',
+  theory: 'Explains the idea in words',
 };
 
 // ===== INIT =====
@@ -386,18 +387,25 @@ async function deleteFromList(session) {
 // AI tools on this computer that can answer instead of NVIDIA
 async function loadEngines() {
   try {
-    ({ agents: state.agents } = await (await fetch('/api/engines')).json());
+    ({ agents: state.agents, nvidiaModel: state.nvidiaModel } = await (await fetch('/api/engines')).json());
   } catch (e) { /* NVIDIA still works */ }
 
   els.engine.replaceChildren(new Option('NVIDIA', ''), ...state.agents.map(({ id, name }) => new Option(name, id)));
   // Before the redesign the model was saved along with it, as "codex:gpt-6-luna"
   const saved = (localStorage.getItem('engine') || '').split(':')[0];
   els.engine.value = state.agents.some(({ id }) => id === saved) ? saved : '';
+  showPicked(els.engine);
 }
 
 function pickedModel({ id, models }) {
   const saved = localStorage.getItem(`model_${id}`);
   return models.includes(saved) ? saved : models[0];
+}
+
+// The model without its maker and size, "nvidia/nemotron-3-ultra-550b-a55b" is too long to read
+function modelName(id) {
+  const agent = state.agents.find((a) => a.id === id);
+  return agent ? pickedModel(agent).replace(/^opencode\//, '') : state.nvidiaModel.replace(/^.*\/|-\d+b(-.*)?$/g, '');
 }
 
 // "codex:gpt-6-luna" for an AI tool, empty for NVIDIA
@@ -769,8 +777,10 @@ function setupEventListeners() {
     localStorage.setItem('engine', els.engine.value);
     syncApiKeyDependentUI();
   });
-  els.mode.addEventListener('change', showModeHint);
   els.sourceFilter.addEventListener('change', renderSideSources);
+  addMenu(els.sourceFilter);
+  addMenu(els.engine, { note: modelName, footer: 'Models of the other AIs can be changed in <a href="#settings">Settings</a>.' });
+  addMenu(els.mode, { note: (mode) => MODE_NOTES[mode] });
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handleStarterPromptClick);
   els.newChat.addEventListener('click', startNewChat);
@@ -1714,7 +1724,7 @@ function switchToChat(id, { messages, mode }) {
   state.chatId = id;
   if (state.session) localStorage.setItem('chat_id', id);
   els.mode.value = mode || '';
-  showModeHint();
+  showPicked(els.mode);
   els.messages.replaceChildren();
   for (const { role, content, sources } of messages) {
     if (role === 'user') appendQuestion(content);
@@ -1728,10 +1738,6 @@ function markOpenChat() {
     if (button.dataset.chatId === state.chatId) button.setAttribute('aria-current', 'true');
     else button.removeAttribute('aria-current');
   }
-}
-
-function showModeHint() {
-  els.mode.title = MODE_NOTES[els.mode.value];
 }
 
 async function showChat(id) {
@@ -1895,6 +1901,126 @@ async function clearAllSourcesFromSettings() {
   }
 }
 
+// ===== MENUS =====
+// A list in the style of the app for a hidden <select>, which keeps the options and the pick.
+// After setting select.value in code, call showPicked.
+function addMenu(select, { note = () => '', footer = '' } = {}) {
+  const id = `${select.id}-menu`;
+  const button = document.createElement('button');
+  Object.assign(button, { type: 'button', id, className: 'field menu-button' });
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('aria-labelledby', `${select.id}-label ${id}`);
+
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.popover = 'auto'; // closes with Esc or a click elsewhere
+  menu.innerHTML = `<div class="menu-list" role="listbox" tabindex="0" aria-labelledby="${select.id}-label"></div>${footer && `<p class="menu-foot small">${footer}</p>`}`;
+  const list = menu.firstElementChild;
+  button.popoverTargetElement = menu;
+  select.after(button, menu);
+
+  const options = () => [...list.querySelectorAll('[role="option"]')];
+  const setActive = (option) => {
+    list.querySelector('.active')?.classList.remove('active');
+    option.classList.add('active');
+    option.scrollIntoView({ block: 'nearest' });
+    list.setAttribute('aria-activedescendant', option.id);
+  };
+  const pick = (option) => {
+    menu.hidePopover();
+    button.focus();
+    if (select.value === option.dataset.value) return;
+    select.value = option.dataset.value;
+    showPicked(select);
+    select.dispatchEvent(new Event('change'));
+  };
+  const optionRow = (option, i) => {
+    const row = document.createElement('div');
+    row.id = `${id}-${i}`;
+    row.dataset.value = option.value;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', option.selected);
+    row.innerHTML = '<span></span><span class="menu-note"></span>';
+    row.firstElementChild.textContent = option.label;
+    row.lastElementChild.textContent = note(option.value);
+    return row;
+  };
+  const place = () => {
+    const box = button.getBoundingClientRect();
+    const above = box.top - 12;
+    const below = innerHeight - box.bottom - 12;
+    const goesUp = below < menu.scrollHeight && above > below;
+    menu.style.minWidth = `${box.width}px`;
+    menu.style.maxHeight = `${Math.max(120, goesUp ? above : below)}px`;
+    menu.style.top = goesUp ? 'auto' : `${box.bottom + 4}px`;
+    menu.style.bottom = goesUp ? `${innerHeight - box.top + 4}px` : 'auto';
+    menu.style.left = `${Math.max(12, Math.min(box.left, els.askForm.getBoundingClientRect().right - menu.offsetWidth))}px`;
+  };
+
+  menu.addEventListener('beforetoggle', ({ newState }) => {
+    if (newState !== 'open') return;
+    const all = [...select.options];
+    list.replaceChildren(...[...select.children].map((child) => {
+      if (child.nodeName === 'OPTION') return optionRow(child, all.indexOf(child));
+      const group = document.createElement('div');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', child.label);
+      group.innerHTML = '<div class="menu-group small" aria-hidden="true"></div>';
+      group.firstElementChild.textContent = child.label;
+      group.append(...[...child.children].map((option) => optionRow(option, all.indexOf(option))));
+      return group;
+    }));
+  });
+  menu.addEventListener('toggle', ({ newState }) => {
+    const isOpen = newState === 'open';
+    button.setAttribute('aria-expanded', isOpen);
+    for (const [target, type] of [[window, 'resize'], [document, 'scroll']]) {
+      target[isOpen ? 'addEventListener' : 'removeEventListener'](type, place, true);
+    }
+    if (!isOpen) return;
+    place();
+    list.focus({ preventScroll: true });
+    setActive(list.querySelector('[aria-selected="true"]') || options()[0]);
+  });
+  menu.addEventListener('focusout', ({ relatedTarget }) => {
+    // The button closes it by itself, closing here too would make it open again
+    if (relatedTarget && relatedTarget !== button && !menu.contains(relatedTarget)) menu.hidePopover();
+  });
+  menu.addEventListener('click', ({ target }) => {
+    if (target.closest('a')) menu.hidePopover();
+    const option = target.closest('[role="option"]');
+    if (option) pick(option);
+  });
+  list.addEventListener('pointermove', ({ target }) => {
+    const option = target.closest('[role="option"]');
+    if (option && !option.classList.contains('active')) setActive(option);
+  });
+  button.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    menu.showPopover();
+  });
+  list.addEventListener('keydown', (e) => {
+    const all = options();
+    const at = all.findIndex((option) => option.classList.contains('active'));
+    const moves = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 };
+    if (e.key === 'Enter' || e.key === ' ') pick(all[at]);
+    else if (Object.hasOwn(moves, e.key)) setActive(all[Math.max(0, Math.min(all.length - 1, moves[e.key]))]);
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // A letter goes to the next option that starts with it
+      const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find((option) => option.textContent.toLowerCase().startsWith(e.key.toLowerCase()));
+      if (next) setActive(next);
+    } else return;
+    e.preventDefault();
+  });
+  showPicked(select);
+}
+
+function showPicked(select) {
+  $(`#${select.id}-menu`).textContent = select.selectedOptions[0]?.label || '';
+}
+
 // ===== UTILITIES =====
 function scrollToBottom() {
   const box = els.messages;
@@ -1942,6 +2068,7 @@ function updateSourceFilter() {
   };
   els.sourceFilter.replaceChildren(new Option('All sources', ''), ...[group('Only one video', 'video'), group('Only one file', 'file')].filter((g) => g.children.length > 0));
   els.sourceFilter.value = state.sources.some((s) => s.id === picked) ? picked : '';
+  showPicked(els.sourceFilter);
   els.sourceFilterRow.hidden = state.sources.length < 2;
 }
 
@@ -1968,6 +2095,7 @@ function onSideSourceClick(event) {
   const { sourceId } = event.target.closest('button')?.dataset || {};
   if (!sourceId) return;
   els.sourceFilter.value = els.sourceFilter.value === sourceId ? '' : sourceId;
+  showPicked(els.sourceFilter);
   renderSideSources();
   els.chatInput.focus();
 }

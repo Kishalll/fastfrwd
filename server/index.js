@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import fs from 'fs';
-import { checkKey, isKeyRejected } from './services/nvidia.js';
+import { CHAT_MODEL, checkKey, isKeyRejected } from './services/nvidia.js';
 
 import sessionRoutes from './routes/sessions.js';
 import mcpRoutes from './routes/mcp.js';
@@ -196,9 +196,9 @@ app.delete('/api/config/api-key', (req, res) => {
 app.use('/api/sessions', sessionRoutes);
 app.use('/mcp', mcpRoutes);
 
-// AI tools on this computer that can write answers instead of NVIDIA
+// The model NVIDIA answers with, and the AI tools on this computer that can answer instead
 app.get('/api/engines', async (req, res) => {
-  res.json({ agents: await listAgents() });
+  res.json({ nvidiaModel: CHAT_MODEL, agents: await listAgents() });
 });
 
 // Config endpoint — tells frontend if key is configured and valid
