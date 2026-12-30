@@ -1,6 +1,7 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { createBookRing } from './bookRing.js';
+import { parseYoutubeLink } from './youtubeLink.js';
 
 marked.setOptions({
   breaks: true,
@@ -1038,16 +1039,22 @@ async function loadPlaylist() {
     return;
   }
 
-  const normalizedUrl = normalizePlaylistUrl(url);
-  if (!normalizedUrl) {
-    setStatus(
-      els.playlistStatus,
-      'This is not a playlist link. Open the playlist on YouTube and copy that link, it has "list=" in it.',
-      'error'
-    );
+  const link = parseYoutubeLink(url);
+  if (!link) {
+    setStatus(els.playlistStatus, 'This is not a YouTube video or playlist link.', 'error');
     field.focus();
     return;
   }
+  const { videoId, playlistId } = link;
+  // A video opened from a playlist has both in its link
+  const whole = videoId && playlistId ? await showConfirmDialog({
+    title: 'This video is part of a playlist',
+    message: 'Add the whole playlist, or only this video?',
+    tone: 'normal',
+    confirmText: 'Whole playlist',
+    altText: 'Only this video',
+  }) : playlistId && true;
+  if (whole === false) return;
 
   try {
     await ensureSession();
@@ -1055,41 +1062,12 @@ async function loadPlaylist() {
     setStatus(els.playlistStatus, `Could not start the session: ${err.message}`, 'error');
     return;
   }
-  setStatus(els.playlistStatus, 'Looking up the videos...');
-  await streamPlaylistRequest('/playlist/load', { url: normalizedUrl, apiKey: state.apiKey });
-}
-
-function normalizePlaylistUrl(input) {
-  if (!input) return null;
-
-  const candidates = [input];
-  if (!/^https?:\/\//i.test(input)) {
-    candidates.push(`https://${input}`);
-  }
-
-  for (const raw of candidates) {
-    try {
-      const parsed = new URL(raw);
-      const host = parsed.hostname.toLowerCase();
-      const isYoutubeHost =
-        host === 'youtube.com'
-        || host === 'www.youtube.com'
-        || host === 'm.youtube.com'
-        || host === 'music.youtube.com'
-        || host === 'youtu.be';
-
-      if (!isYoutubeHost) continue;
-
-      const playlistId = parsed.searchParams.get('list');
-      if (!playlistId || playlistId.trim().length === 0) continue;
-
-      return parsed.toString();
-    } catch {
-      // Try next candidate
-    }
-  }
-
-  return null;
+  setStatus(els.playlistStatus, 'Looking up the link...');
+  const isLoaded = await streamPlaylistRequest('/playlist/load', {
+    url: whole === true ? `https://www.youtube.com/playlist?list=${playlistId}` : `https://www.youtube.com/watch?v=${videoId}`,
+    apiKey: state.apiKey,
+  });
+  if (isLoaded && field.value.trim() === url) field.value = ''; // ready for the next one
 }
 
 async function resumePlaylist() {
@@ -1184,7 +1162,8 @@ function showLoading(done, total) {
   const next = Array.from(els.videoList.children).find((row) => row.dataset.status === 'pending');
   if (!next) return;
   updateVideoItem(next.id.replace('video-', ''), 'processing');
-  setStatus(els.playlistStatus, `Loading video ${done + 1} of ${total}: ${next.querySelector('.video-title').textContent}`);
+  const title = next.querySelector('.video-title').textContent;
+  setStatus(els.playlistStatus, total === 1 ? `Loading "${title}"` : `Loading video ${done + 1} of ${total}: ${title}`);
   els.playlistProgress.hidden = false;
   els.playlistProgress.replaceChildren(...Array.from({ length: Math.min(total, 30) }, (_, i) => {
     const box = document.createElement('i');
@@ -1324,7 +1303,7 @@ async function streamPlaylistRequest(endpoint, payload) {
     success = true;
   } catch (err) {
     if (err?.name !== 'AbortError' && state.session === session) {
-      setStatus(els.playlistStatus, `Could not load this playlist: ${err.message}`, 'error');
+      setStatus(els.playlistStatus, `Could not load this link: ${err.message}`, 'error');
       if (isApiKeyIssue(err.message)) {
         handleApiKeyFailure();
       }
@@ -1341,12 +1320,12 @@ async function streamPlaylistRequest(endpoint, payload) {
 
 function handlePlaylistEvent(data) {
   if (data.videoCount !== undefined && data.videos) {
-    setStatus(els.playlistStatus, `Found ${data.videoCount} videos in "${data.title}".`);
+    setStatus(els.playlistStatus, data.videoCount === 1 ? `Found "${data.title}".` : `Found ${data.videoCount} videos in "${data.title}".`);
     data.videos.forEach((v) => {
       addVideoItem(v.id, v.title, v.duration, v.status || 'pending');
       if (v.message) updateVideoItem(v.id, v.status || 'pending', v.message);
     });
-    showLoading(data.videos.filter((v) => v.status === 'done' || v.status === 'failed').length, data.videoCount);
+    showLoading(data.processed, data.videoCount);
     return;
   }
 
@@ -1360,8 +1339,12 @@ function handlePlaylistEvent(data) {
   }
 
   if (data.totalVideos !== undefined) {
-    const failed = data.failedVideos ? ` ${data.failedVideos} could not be loaded, see below.` : '';
-    setStatus(els.playlistStatus, `Done, ${data.processedVideos} videos are ready.${failed}`, 'success');
+    const { processedVideos: ready, failedVideos: failed } = data;
+    const parts = [
+      ready > 0 && `Done, ${plural(ready, 'video')} ${ready === 1 ? 'is' : 'are'} ready.`,
+      failed > 0 && `${plural(failed, 'video')} could not be loaded, see ${$('#view-sources').hidden ? 'Sources' : 'below'}.`,
+    ];
+    setStatus(els.playlistStatus, parts.filter(Boolean).join(' '), ready > 0 ? 'success' : 'error');
     return;
   }
 
@@ -2264,9 +2247,6 @@ function hydratePendingStates() {
   if (playlistItems.length > 0) {
     els.videoList.innerHTML = '';
     playlistItems.forEach(hydrateVideoItemFromSnapshot);
-    if (state.playlistSnapshot?.pending?.url) {
-      els.playlistUrl.value = state.playlistSnapshot.pending.url;
-    }
   }
 
   const fileItems = state.uploadSnapshot?.pending?.items || [];

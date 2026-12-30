@@ -167,6 +167,29 @@ test('deleting a session while it loads leaves nothing behind', async () => {
   assert.deepEqual(sourceFiles(), []);
 });
 
+test('a single video can be added, and a playlist that is still paused stays', async () => {
+  const [one, single] = [await create('One'), await create('')];
+  const add = async (id, url) => (await send('POST', `/${id}/playlist/load`, { url })).text();
+  await add(single, 'video s');
+  assert.deepEqual([await names(single), (await listed(single)).name], [['s'], 'Lecture s']);
+
+  const loading = load(one);
+  await wait(250);
+  await send('POST', `/${one}/playlist/defer`);
+  await loading;
+  const events = await add(one, 'video z');
+  assert.deepEqual(await names(one), ['z']);
+  assert.deepEqual(await statuses(one), ['held', 'held', 'held', 'done']);
+  assert.match(events, /"videoCount":1/); // the paused ones do not count
+  assert.match(events, /"totalVideos":1,"processedVideos":1/);
+
+  await add(one, 'video z');
+  assert.equal((await statuses(one)).length, 4);
+  await (await send('POST', `/${one}/playlist/resume`)).text();
+  assert.deepEqual(await names(one), ['a', 'b', 'c', 'z']);
+  await send('DELETE', '/sources');
+});
+
 test('a session without a name takes it from its first playlist or file', async () => {
   const [video, file, named] = [await create(''), await create('  '), await create(' Graphs ')];
   await load(video);

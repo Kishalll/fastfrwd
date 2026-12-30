@@ -1,6 +1,6 @@
 /**
  * YouTube Service — Uses yt-dlp for reliable transcript extraction
- * Scrapes playlist page for video IDs (no API key needed)
+ * Reads playlists and single videos (no API key needed)
  * Uses yt-dlp (via youtube-dl-exec) for caption/subtitle extraction
  */
 
@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { parseYoutubeLink } from '../../src/youtubeLink.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -17,73 +18,61 @@ const TEMP_DIR = join(__dirname, '..', 'data', 'temp');
 // Ensure temp dir exists
 if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
 
-/**
- * Extract playlist ID from various YouTube URL formats
- */
-export function extractPlaylistId(url) {
-  const patterns = [
-    /[?&]list=([a-zA-Z0-9_-]+)/,
-    /playlist\?list=([a-zA-Z0-9_-]+)/,
-  ];
-  for (const pattern of patterns) {
-    const match = url.match(pattern);
-    if (match) return match[1];
-  }
-  return null;
+// yt-dlp gives seconds, we want MM:SS or HH:MM:SS
+function toDuration(seconds) {
+  if (!seconds) return 'Unknown';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = String(Math.floor(seconds % 60)).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
 /**
- * Fetch all video IDs and metadata from a playlist using yt-dlp
+ * The title and videos behind a link: every video of a playlist, or the one video.
+ * A link with both counts as the playlist.
  */
-export async function getPlaylistVideos(playlistUrl) {
-  const playlistId = extractPlaylistId(playlistUrl);
-  if (!playlistId) throw new Error('Invalid playlist URL. Could not extract playlist ID.');
+export async function getVideos(link) {
+  const { videoId, playlistId } = parseYoutubeLink(link) || {};
+  if (playlistId) return getPlaylist(playlistId);
+  if (videoId) return getVideo(videoId);
+  throw new Error('This is not a YouTube video or playlist link');
+}
 
-  const url = `https://www.youtube.com/playlist?list=${playlistId}`;
-  
+async function getPlaylist(playlistId) {
   try {
-    const result = await youtubedl(url, {
+    const result = await youtubedl(`https://www.youtube.com/playlist?list=${playlistId}`, {
       dumpSingleJson: true,
       flatPlaylist: true,
       noWarnings: true,
     });
 
-    const videos = [];
-    if (result.entries) {
-      for (const entry of result.entries) {
-        if (!entry.id) continue;
-        
-        // Format duration (yt-dlp gives seconds, we want MM:SS or HH:MM:SS)
-        let durationStr = 'Unknown';
-        if (entry.duration) {
-          const h = Math.floor(entry.duration / 3600);
-          const m = Math.floor((entry.duration % 3600) / 60);
-          const s = Math.floor(entry.duration % 60);
-          durationStr = h > 0 
-            ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-            : `${m}:${String(s).padStart(2, '0')}`;
-        }
+    const videos = (result.entries || []).filter((entry) => entry.id).map((entry, i) => ({
+      id: entry.id,
+      title: entry.title || `Video ${i + 1}`,
+      duration: toDuration(entry.duration),
+    }));
+    if (videos.length === 0) throw new Error('No videos found in this playlist. It may be private or empty.');
 
-        videos.push({
-          id: entry.id,
-          title: entry.title || `Video ${videos.length + 1}`,
-          duration: durationStr,
-        });
-      }
-    }
-
-    if (videos.length === 0) {
-      throw new Error('No videos found in this playlist. It may be private or empty.');
-    }
-
-    return { 
-      title: result.title || 'Unknown Playlist', 
-      videoCount: videos.length, 
-      videos 
-    };
-
+    return { title: result.title || 'Unknown Playlist', videos };
   } catch (err) {
     throw new Error(`Failed to fetch playlist data: ${err.message || 'Unknown error'}`);
+  }
+}
+
+async function getVideo(videoId) {
+  try {
+    const { title, duration } = await youtubedl(`https://www.youtube.com/watch?v=${videoId}`, {
+      dumpSingleJson: true,
+      noPlaylist: true,
+      noWarnings: true,
+      ignoreNoFormatsError: true, // only the title and length matter here
+    });
+    // yt-dlp makes up this title for a video that is not there
+    if (!title || title === `youtube video #${videoId}`) throw new Error('no such video');
+    return { title, videos: [{ id: videoId, title, duration: toDuration(duration) }] };
+  } catch (err) {
+    console.warn(`Could not open video ${videoId}: ${err.message}`);
+    throw new Error('This video could not be opened. It may be private, removed or blocked in your country.');
   }
 }
 

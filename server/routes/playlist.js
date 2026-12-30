@@ -1,9 +1,9 @@
 /**
- * Playlist Routes, for the YouTube playlist of one session
+ * Playlist Routes, for the YouTube videos of one session, added as playlists or one by one
  */
 
 import { Router } from 'express';
-import { getPlaylistVideos, getVideoTranscript } from '../services/youtube.js';
+import { getVideos, getVideoTranscript } from '../services/youtube.js';
 import { chunkText } from '../services/chunker.js';
 import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
@@ -111,16 +111,16 @@ function setItemStatus(state, videoId, status, message, extra = {}) {
   return item;
 }
 
-function stateCounts(state) {
+function countItems(items) {
   const counts = {
-    total: state.items.length,
+    total: items.length,
     done: 0,
     failed: 0,
     held: 0,
     pending: 0,
   };
 
-  for (const item of state.items) {
+  for (const item of items) {
     if (item.status === 'done' || item.status === 'skipped') counts.done++;
     else if (item.status === 'failed') counts.failed++;
     else if (item.status === 'held') counts.held++;
@@ -135,7 +135,7 @@ function totalIndexedChunks({ session }) {
 }
 
 function getPendingSnapshot(state) {
-  const counts = stateCounts(state);
+  const counts = countItems(state.items);
   const canResume = counts.held > 0 || counts.pending > 0;
   return {
     canResume,
@@ -205,7 +205,8 @@ async function processVideoItem(state, item, run) {
   return { status: 'done', message: `✅ ${chunks.length} chunks indexed`, chunkCount: chunks.length };
 }
 
-async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
+// Loads the waiting videos of a batch. The counts it reports are about that batch only.
+async function streamPlaylistItems({ req, res, run, batch }) {
   const { state } = req;
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -226,10 +227,11 @@ async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
-  const counts = stateCounts(state);
+  const counts = countItems(batch);
   send('playlist', {
     title: state.title,
     videoCount: counts.total,
+    processed: counts.done + counts.failed,
     videos: state.items.map(v => ({
       id: v.videoId,
       title: v.title,
@@ -242,8 +244,8 @@ async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
   try {
     let runTotalChunks = 0;
 
-    for (const item of state.items) {
-      if (!itemStatusesToProcess.includes(item.status)) continue;
+    for (const item of batch) {
+      if (item.status !== 'pending') continue;
 
       if (disconnected) {
         markInterruptedAsHeld(state);
@@ -264,7 +266,7 @@ async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
         runTotalChunks += result.chunkCount || 0;
       }
 
-      const progressCounts = stateCounts(state);
+      const progressCounts = countItems(batch);
       send('progress', {
         videoId: item.videoId,
         title: item.title,
@@ -282,7 +284,7 @@ async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
       if (isOutdated()) return;
     }
 
-    const endCounts = stateCounts(state);
+    const endCounts = countItems(batch);
     send('complete', {
       playlistTitle: state.title,
       totalVideos: endCounts.total,
@@ -309,36 +311,40 @@ async function streamPlaylistItems({ req, res, run, itemStatusesToProcess }) {
 
 /**
  * POST /api/sessions/:sessionId/playlist/load
+ * Body: { url } of a playlist or a single video. The videos are added to the ones already there.
  */
 router.post('/load', async (req, res) => {
   const { state, session } = req;
   const { url } = req.body;
 
-  if (!url) return res.status(400).json({ error: 'Playlist URL is required' });
+  if (!url) return res.status(400).json({ error: 'A YouTube link is required' });
   if (state.running) return res.status(409).json({ error: 'Another playlist is currently being processed' });
 
   const run = startRun(state);
+  let batch;
   try {
-    const playlist = await getPlaylistVideos(url);
+    const playlist = await getVideos(url);
     const isPaused = run !== state.run;
     const isGone = states.get(session.id) !== state;
     if (isPaused && (isGone || state.running)) return res.status(409).json({ error: 'Playlist loading was cancelled' });
 
     setPlaylistMeta(state, url, playlist.title || 'Unknown Playlist');
     nameIfEmpty(session, playlist.title);
-    state.items = playlist.videos.map(makeItem);
+    batch = playlist.videos.map(makeItem);
+    const added = new Set(batch.map((item) => item.videoId));
+    state.items = [...state.items.filter((item) => !added.has(item.videoId)), ...batch];
     // Another session may have loaded some of these videos before
-    for (const item of state.items) if (item.status === 'done') addSourceTo(session, item.sourceId);
+    for (const item of batch) if (item.status === 'done') addSourceTo(session, item.sourceId);
     if (isPaused) {
       markInterruptedAsHeld(state);
       return res.status(409).json({ error: 'Loading was paused' });
     }
   } catch (err) {
     if (run === state.run) stopRun(state);
-    return res.status(400).json({ error: `Failed to fetch playlist data: ${err.message}` });
+    return res.status(400).json({ error: err.message });
   }
 
-  await streamPlaylistItems({ req, res, run, itemStatusesToProcess: ['pending'] });
+  await streamPlaylistItems({ req, res, run, batch });
 });
 
 /**
@@ -353,7 +359,7 @@ router.post('/resume', async (req, res) => {
   }
 
   for (const item of held) setItemStatus(state, item.videoId, 'pending', 'Pending');
-  await streamPlaylistItems({ req, res, run: startRun(state), itemStatusesToProcess: ['pending'] });
+  await streamPlaylistItems({ req, res, run: startRun(state), batch: state.items });
 });
 
 /**

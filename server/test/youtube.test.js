@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSubtitleFile } from '../services/youtube.js';
+import { parseYoutubeLink } from '../../src/youtubeLink.js';
+
+test('videos and playlists are recognised in every kind of YouTube link', () => {
+  const id = 'dQw4w9WgXcQ';
+  const video = { videoId: id, playlistId: null };
+  for (const link of [
+    `https://www.youtube.com/watch?v=${id}`, `youtube.com/watch?v=${id}&t=42s`, `https://m.youtube.com/watch?app=desktop&v=${id}`,
+    `https://youtu.be/${id}?si=abc`, `https://www.youtube.com/shorts/${id}`, `https://www.youtube.com/live/${id}?feature=share`,
+    `https://www.youtube.com/embed/${id}`, ` https://music.youtube.com/watch?v=${id} `,
+  ]) assert.deepEqual(parseYoutubeLink(link), video, link);
+
+  assert.deepEqual(parseYoutubeLink('https://www.youtube.com/playlist?list=PLabc_-1'), { videoId: null, playlistId: 'PLabc_-1' });
+  assert.deepEqual(parseYoutubeLink(`https://www.youtube.com/watch?v=${id}&list=PLabc&index=3`), { videoId: id, playlistId: 'PLabc' });
+  // Endless mixes, Watch later and Liked videos cannot be listed
+  for (const list of ['RDdQw4w9WgXcQ', 'WL', 'LL']) assert.deepEqual(parseYoutubeLink(`https://www.youtube.com/watch?v=${id}&list=${list}`), video, list);
+});
+
+test('other links are refused', () => {
+  for (const link of ['', 'hello', 'https://example.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/', 'https://www.youtube.com/@someone', 'https://youtu.be/short', 'https://www.youtube.com/watch?v=--bad id--']) {
+    assert.equal(parseYoutubeLink(link), null, link);
+  }
+});
 
 // Same shape YouTube sends: each line scrolls through three cues
 const ROLLING = `WEBVTT

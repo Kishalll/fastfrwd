@@ -25,7 +25,7 @@ Search runs on ur own computer. The first video or file u add downloads the sear
 
 If u have [OpenCode](https://opencode.ai), [Codex](https://developers.openai.com/codex), [Claude Code](https://code.claude.com) or the [Antigravity CLI](https://antigravity.google) installed and logged in, u can pick them in the "Answer with" menu instead of NVIDIA. OpenCode only shows its free models, Codex uses ur ChatGPT plan, Claude Code ur Claude plan and Antigravity ur Google account, and each counts towards that plan's limits. Ur question and the matching parts of ur videos and files are sent to the model u pick. Some free models use that data to improve themselves.
 
-A session is one subject, with its own videos, files and chats. Every chat in it answers from those sources only. A playlist only loads while its session is open. Open another session and it pauses until u come back.
+A session is one subject, with its own videos, files and chats. U can add a whole YouTube playlist or single videos. Every chat in it answers from those sources only. A playlist only loads while its session is open. Open another session and it pauses until u come back.
 
 Ur sessions and chats are saved on ur own computer in `server/data`. Open, continue or delete a chat under Past chats.
 

@@ -262,8 +262,9 @@ label { font-weight: 700; }
 .proof-from { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 3px -12px 5px 0; padding-right: 12px; /* room for the dots */ color: var(--ink-soft); font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
 .live { white-space: pre-wrap; }
 .waiting { color: var(--ink-soft); }
-.waiting::after { content: '...'; display: inline-block; width: 0; overflow: hidden; vertical-align: bottom; animation: dots 1.4s steps(4) infinite; }
-@keyframes dots { to { width: 1.2em; } }
+/* The dots keep their place and are only uncovered, so the line never moves */
+.waiting::after { content: '...'; display: inline-block; white-space: nowrap; animation: dots 1.4s steps(4, jump-none) infinite; }
+@keyframes dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 .problem { color: var(--red); }
 
 /* Text written by the AI */
@@ -470,5 +471,5 @@ label { font-weight: 700; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .waiting::after { animation: none; width: auto; }
+  .waiting::after { animation: none; }
 }

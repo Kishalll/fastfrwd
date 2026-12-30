@@ -34,7 +34,7 @@
   <main id="view-home" class="view home" tabindex="-1" hidden>
     <div class="home-intro">
       <h1 class="hand">Ask your lectures a question</h1>
-      <p>Add a YouTube playlist or your own notes. FastFrwd answers from them and shows the minute it came from.</p>
+      <p>Add a YouTube playlist, single videos or your own notes. FastFrwd answers from them and shows the minute it came from.</p>
       <div class="field-row">
         <a class="btn btn-ask" href="#new-session">Start a new session</a>
         <a class="btn" href="#sessions">Open your sessions</a>
@@ -56,7 +56,7 @@
       </div>
     </section>
     <div class="home-facts">
-      <div><h2>What you can add</h2><p>YouTube playlists with captions, and PDF, Word, TXT or MD files.</p></div>
+      <div><h2>What you can add</h2><p>YouTube playlists and videos with captions, and PDF, Word, TXT or MD files.</p></div>
       <div><h2>Who answers</h2><p>NVIDIA with a free key, or OpenCode, Codex, Claude Code or Antigravity if you have them.</p></div>
       <div><h2>Where it is saved</h2><p>Your videos, files and chats are saved on this computer.</p></div>
     </div>
@@ -89,7 +89,7 @@
         <div class="step">
           <h2>Name it</h2>
           <input type="text" id="session-name" class="field" maxlength="80" placeholder="For example: Graph algorithms" aria-label="Session name" autocomplete="off" />
-          <p class="small">Leave it empty to use the name of your playlist or file. You can change it later.</p>
+          <p class="small">Leave it empty to use the name of your playlist, video or file. You can change it later.</p>
         </div>
       </li>
       <li>
@@ -97,8 +97,8 @@
         <div class="step">
           <h2>Add its sources</h2>
           <div class="field-row">
-            <input type="url" id="new-playlist-url" class="field" placeholder="Paste a YouTube playlist or a video link" aria-label="YouTube playlist link" />
-            <button type="button" id="new-add-playlist" class="btn btn-primary">Add playlist</button>
+            <input type="url" id="new-playlist-url" class="field" placeholder="Paste a YouTube playlist or a video link" aria-label="YouTube playlist or video link" />
+            <button type="button" id="new-add-playlist" class="btn btn-primary">Add videos</button>
             <button type="button" id="new-upload" class="btn">Upload files</button>
           </div>
           <div id="new-loading-slot"></div>
@@ -184,8 +184,8 @@
     <section class="leaf leaf-left" aria-labelledby="videos-title">
       <h1 id="videos-title">Videos</h1>
       <div class="field-row">
-        <input type="url" id="playlist-url" class="field" placeholder="Paste a YouTube playlist or a video link" aria-label="YouTube playlist link" />
-        <button type="button" id="load-playlist" class="btn btn-primary">Add playlist</button>
+        <input type="url" id="playlist-url" class="field" placeholder="Paste a YouTube playlist or a video link" aria-label="YouTube playlist or video link" />
+        <button type="button" id="load-playlist" class="btn btn-primary">Add videos</button>
       </div>
       <div id="playlist-loading-slot">
         <div id="playlist-loading" class="loading">
@@ -199,7 +199,7 @@
       </div>
       <div class="list-head" aria-hidden="true"><span>Video</span><span>Length</span><span>Status</span></div>
       <div id="video-list" class="source-list"></div>
-      <p id="videos-empty">No videos yet. Paste a playlist link above to add some.</p>
+      <p id="videos-empty">No videos yet. Paste a playlist or video link above to add some.</p>
     </section>
     <section class="leaf leaf-right" aria-labelledby="files-title">
       <h1 id="files-title">Files</h1>
