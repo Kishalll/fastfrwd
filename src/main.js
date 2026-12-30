@@ -62,6 +62,7 @@ const els = {
   rename: $('#rename'),
   renameInput: $('#rename-input'),
   messages: $('#messages'),
+  sideToggle: $('#side-toggle'),
   sideSources: $('#side-sources'),
   seeAll: $('#see-all'),
   starters: $('#starters'),
@@ -125,6 +126,7 @@ const FOCUSABLE_SELECTOR = [
 const VIEWS = { sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
 const IN_SESSION = ['chat', 'sources', 'past-chats'];
 const SIDE_SOURCES = 8;
+const PINNED_HEIGHT = 48; // the strip that stays of a question, same as in style.css
 const LONG_QUESTION = 160; // longer ones are not written by hand
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
 const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
@@ -759,6 +761,10 @@ function setupEventListeners() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
   els.chatInput.addEventListener('input', autoResizeTextarea);
+  els.sideToggle.addEventListener('click', () => showSide(els.sideToggle.getAttribute('aria-expanded') === 'false'));
+  showSide(localStorage.getItem('side') !== 'closed');
+  // On a phone the page scrolls, not the messages. Capture sees both.
+  document.addEventListener('scroll', () => { pinFrame ||= requestAnimationFrame(shrinkQuestions); }, { capture: true, passive: true });
   els.engine.addEventListener('change', () => {
     localStorage.setItem('engine', els.engine.value);
     syncApiKeyDependentUI();
@@ -1521,7 +1527,7 @@ async function sendMessage() {
     if (!answer) throw new Error(problem || 'no answer came back');
     renderAnswer(entry, answer, sources);
     // It came in one piece: start reading at the question, not at the end
-    if (pieces === 1) entry.previousElementSibling.scrollIntoView({ block: 'start' });
+    if (pieces === 1) entry.parentElement.scrollIntoView({ block: 'start' });
   } catch (err) {
     showProblem(entry, err.message);
     if (isApiKeyIssue(err.message)) handleApiKeyFailure();
@@ -1553,17 +1559,52 @@ function appendQuestion(text) {
   const entry = document.createElement('div');
   entry.className = 'entry question';
   entry.classList.toggle('long', text.length > LONG_QUESTION || text.includes('\n'));
-  entry.innerHTML = '<div class="margin"></div><h2></h2>';
+  entry.innerHTML = '<div class="margin"></div><h2></h2><div class="pinned" aria-hidden="true"></div>';
   entry.querySelector('h2').textContent = text;
-  els.messages.append(entry);
+  entry.querySelector('.pinned').textContent = text;
+  // The question stays pinned as long as its own turn is on screen
+  const turn = document.createElement('section');
+  turn.className = 'turn';
+  turn.append(entry);
+  els.messages.append(turn);
+  questionSizes.observe(entry);
   scrollToBottom();
+}
+
+// How far a question scrolls away before the rest of it stays
+const questionSizes = new ResizeObserver((sizes) => {
+  for (const { target } of sizes) target.style.setProperty('--lift', `${Math.max(0, target.offsetHeight - PINNED_HEIGHT)}px`);
+  shrinkQuestions();
+});
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let pinFrame = 0;
+
+// --shrink goes from 0 to 1 with the scrolling, so it never jumps and can turn around halfway
+function shrinkQuestions() {
+  pinFrame = 0;
+  const box = els.messages;
+  const top = getComputedStyle(box).overflowY === 'visible' ? 0 : box.getBoundingClientRect().top;
+  const moves = [...box.children].map((turn) => {
+    const question = turn.firstElementChild;
+    const lift = question.offsetHeight - PINNED_HEIGHT;
+    return [question, lift > 0 ? Math.min(1, Math.max(0, (top - turn.getBoundingClientRect().top) / lift)) : 0];
+  });
+  for (const [question, shrink] of moves) question.style.setProperty('--shrink', lessMotion.matches ? Math.floor(shrink) : shrink.toFixed(3));
+}
+
+function showSide(isOpen) {
+  $('#view-chat').classList.toggle('side-closed', !isOpen);
+  els.sideToggle.setAttribute('aria-expanded', isOpen);
+  els.sideToggle.setAttribute('aria-label', isOpen ? 'Hide list' : 'Show sources and chats');
+  els.sideToggle.title = isOpen ? '' : 'Show sources and chats';
+  localStorage.setItem('side', isOpen ? 'open' : 'closed');
 }
 
 function appendAnswer() {
   const entry = document.createElement('div');
   entry.className = 'entry answer';
   entry.innerHTML = '<div class="margin"></div><div class="text"></div>';
-  els.messages.append(entry);
+  els.messages.lastElementChild.append(entry);
   scrollToBottom();
   return entry;
 }
@@ -1859,7 +1900,7 @@ function scrollToBottom() {
   const box = els.messages;
   box.scrollTop = box.scrollHeight;
   // On a phone the whole page scrolls instead
-  if (box.scrollHeight <= box.clientHeight && !$('#view-chat').hidden) box.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  if (box.scrollHeight <= box.clientHeight && !$('#view-chat').hidden) box.lastElementChild?.lastElementChild.scrollIntoView({ block: 'nearest' });
 }
 
 function autoResizeTextarea() {

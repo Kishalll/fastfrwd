@@ -78,7 +78,11 @@
 
   <!-- Chat -->
   <main id="view-chat" class="view spread" tabindex="-1" hidden>
-    <aside class="leaf leaf-left side" aria-label="Your sources">
+    <aside class="leaf leaf-left side" aria-label="Sources and chats">
+      <button type="button" id="side-toggle" class="side-toggle" aria-expanded="true">
+        <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="1" width="22" height="18" rx="2" /><path d="M8 1v18" /><path class="arrow" d="M17 7l-3 3 3 3" /></svg>
+        <span>Hide list</span>
+      </button>
       <div class="side-head">
         <h2>Sources</h2>
         <a class="btn btn-primary" href="#sources">Add</a>
