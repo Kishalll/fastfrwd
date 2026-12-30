@@ -747,5 +747,206 @@
     ],
     "expect": "through|depends|\\bk\\b",
     "searchAs": "if i already found a path between two nodes should i keep looking for another what if there isnt one yet?"
+  },
+  {
+    "id": 49,
+    "type": "term",
+    "question": "what did they get gpt-2 to do on the laptop",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "2:13",
+        "quote": "running GPT-2 on my laptop"
+      }
+    ],
+    "expect": "story|predict"
+  },
+  {
+    "id": 50,
+    "type": "term",
+    "question": "how many attention heads does gpt-3 have in each block",
+    "moments": [
+      {
+        "video": "eMlx5fFNoYc",
+        "time": "20:47",
+        "quote": "96 attention heads"
+      }
+    ],
+    "expect": "\\b96\\b"
+  },
+  {
+    "id": 51,
+    "type": "term",
+    "question": "what is the 50,257 number",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "18:00",
+        "quote": "50,257"
+      }
+    ],
+    "expect": "vocabulary|tokens"
+  },
+  {
+    "id": 52,
+    "type": "term",
+    "question": "what does the a^(L-1) thing mean, is it a power",
+    "moments": [
+      {
+        "video": "tIeHLnjs5U8",
+        "time": "1:16",
+        "quote": "These are not exponents"
+      }
+    ],
+    "expect": "previous|not (an? )?(exponent|power)|n't (an? )?(exponent|power)"
+  },
+  {
+    "id": 53,
+    "type": "term",
+    "question": "is dall-e a transformer too",
+    "moments": [
+      {
+        "video": "wjZofJX0v4M",
+        "time": "0:56",
+        "quote": "DALL-E"
+      }
+    ],
+    "expect": "transformer"
+  },
+  {
+    "id": 54,
+    "type": "notes",
+    "question": "how do i free memory in c++",
+    "moments": [
+      {
+        "file": "Programming 2.md",
+        "quote": "You release them with delete"
+      }
+    ],
+    "expect": "delete"
+  },
+  {
+    "id": 55,
+    "type": "notes",
+    "question": "how do i free memory in c",
+    "moments": [
+      {
+        "file": "Programming 1.md",
+        "quote": "calling free with the same pointer"
+      }
+    ],
+    "expect": "\\bfree\\b"
+  },
+  {
+    "id": 56,
+    "type": "notes",
+    "question": "who cleans up memory in c#",
+    "moments": [
+      {
+        "file": "Programming 3.md",
+        "quote": "The garbage collector finds"
+      }
+    ],
+    "expect": "garbage collector"
+  },
+  {
+    "id": 57,
+    "type": "notes",
+    "question": "when is the cs-101 exam",
+    "moments": [
+      {
+        "file": "Handout A.md",
+        "quote": "is on 14 May"
+      }
+    ],
+    "expect": "14 May|May 14"
+  },
+  {
+    "id": 58,
+    "type": "notes",
+    "question": "whats the derivative of x^2",
+    "moments": [
+      {
+        "file": "Calculus 1.md",
+        "quote": "the derivative, 2x."
+      }
+    ],
+    "expect": "\\b2x\\b"
+  },
+  {
+    "id": 59,
+    "type": "notes",
+    "question": "which sort is O(n^2)",
+    "moments": [
+      {
+        "file": "Algorithms 1.md",
+        "quote": "all run in O(n^2)"
+      }
+    ],
+    "expect": "bubble|insertion|selection"
+  },
+  {
+    "id": 60,
+    "type": "notes",
+    "question": "what do i need to pass before cs-201",
+    "moments": [
+      {
+        "file": "Handout B.md",
+        "quote": "You must have passed CS-101"
+      }
+    ],
+    "expect": "CS-101[^]*Discrete|Discrete[^]*CS-101"
+  },
+  {
+    "id": 61,
+    "type": "word-form",
+    "question": "why bother shuffling the training data",
+    "moments": [
+      {
+        "video": "Ilg3gGewQ5U",
+        "time": "9:45",
+        "quote": "randomly shuffle your training data"
+      }
+    ],
+    "expect": "mini-?batch|random"
+  },
+  {
+    "id": 62,
+    "type": "word-form",
+    "question": "what does relu do when it clips numbers",
+    "moments": [
+      {
+        "video": "9-Jl0dxWQs8",
+        "time": "11:12",
+        "quote": "clipped to zero"
+      }
+    ],
+    "expect": "zero|\\b0\\b"
+  },
+  {
+    "id": 63,
+    "type": "word-form",
+    "question": "does the network just memorise the pictures when labels are random",
+    "moments": [
+      {
+        "video": "IHZwWFHWa-w",
+        "time": "18:25",
+        "quote": "memorize the random data"
+      }
+    ],
+    "expect": "memori[sz]"
+  },
+  {
+    "id": 64,
+    "type": "word-form",
+    "question": "when does bfs delete something from the queue",
+    "moments": [
+      {
+        "video": "6mgIsZZT-Sk",
+        "time": "2:34",
+        "quote": "deleted from the queue"
+      }
+    ],
+    "expect": "queue"
   }
 ]

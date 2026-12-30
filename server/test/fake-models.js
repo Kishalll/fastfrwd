@@ -5,6 +5,7 @@ export const fake = {};
 export function resetFake() {
   fake.failsOn = null; // text that cannot be embedded
   fake.rerankFails = false;
+  fake.underrates = null; // passages with this text get a bad score
   fake.embedQueryFails = false;
   fake.searched = []; // every question that was searched
   fake.embedded = []; // every text that was embedded
@@ -32,5 +33,6 @@ export async function rerank(question, passages) {
   fake.reranked.push(...passages);
   if (fake.rerankFails) throw new Error('model failed');
   const words = question.toLowerCase().split(/\W+/);
-  return passages.map((p) => (p.toLowerCase().split(/\W+/).some((w) => words.includes(w)) ? 3 : -9));
+  const isRelated = (p) => p.toLowerCase().split(/\W+/).some((w) => words.includes(w));
+  return passages.map((p) => (isRelated(p) && !p.includes(fake.underrates) ? 3 : -9));
 }

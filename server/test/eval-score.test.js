@@ -15,6 +15,11 @@ test('counts how many moments a broad question covers', () => {
   assert.deepEqual(scoreSearch(passages, [moment('one'), moment('three'), moment('four')]), { rank: 1, found: 2, moments: 3, wrongVideos: 0 });
 });
 
+test('a note counts like a video', () => {
+  const passages = [passage('file_b.md', 'the exam'), passage('file_a.md', 'the exam')];
+  assert.deepEqual(scoreSearch(passages, [{ file: 'a.md', quote: 'exam' }]), { rank: 2, found: 1, moments: 1, wrongVideos: 1 });
+});
+
 test('a miss has no rank', () => {
   assert.equal(scoreSearch([passage('video_x', 'one')], [moment('one')]).rank, null);
 });

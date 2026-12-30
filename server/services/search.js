@@ -4,7 +4,21 @@
 
 const K1 = 1.2;
 const B = 0.75;
-const words = (text) => text.toLowerCase().match(/[\p{L}\p{M}\p{N}_]+/gu) || [];
+
+// C++ and C# are words of their own. CS-101, x^2 and 50,257 count whole and in parts,
+// so "mini batches" still finds "mini-batches".
+const WORD = '[\\p{L}\\p{M}\\p{N}_]+';
+const TERM = new RegExp(`${WORD}(?:\\+\\+|#)(?!${WORD})|${WORD}(?:[-^.,/]${WORD})*`, 'gu');
+const JOIN = /[-^.,/]/;
+const words = (text) => (text.toLowerCase().match(TERM) || [])
+  .flatMap((term) => (JOIN.test(term) ? [term, ...term.split(JOIN)] : [term]));
+
+/**
+ * The words with a symbol in them, such as C++, CS-101 or x^2
+ */
+export function specialTerms(text) {
+  return (text.toLowerCase().match(TERM) || []).filter((term) => /[-^.,/+#]/.test(term));
+}
 
 // shortcut: re-reads every chunk per question, cache the word lists if it gets slow
 export function bm25Search(chunks, query, topK = 30) {

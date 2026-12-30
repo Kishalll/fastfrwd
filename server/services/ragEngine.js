@@ -6,7 +6,7 @@
 import { chatStream, chatComplete } from './nvidia.js';
 import { askAgent } from './agents.js';
 import { embedQuery, rerank } from './localModels.js';
-import { bm25Search, mergeRankings } from './search.js';
+import { bm25Search, mergeRankings, specialTerms } from './search.js';
 import { withTitle } from './indexer.js';
 import vectorStore from './vectorStore.js';
 import { getConversation } from './chats.js';
@@ -144,12 +144,16 @@ async function findCandidates(question, lap, sourceId) {
 export async function findPassages(question, lap = () => {}, sourceId) {
   const candidates = await findCandidates(question, lap, sourceId);
 
+  // The reranker can hardly tell C from C++, so a passage with the exact term is never dropped for its score
+  const terms = specialTerms(question);
+  const hasTerm = (chunk) => terms.length > 0 && specialTerms(withTitle(chunk)).some(term => terms.includes(term));
+
   try {
     const scores = await rerank(question, candidates.map(withTitle));
     const best = Math.max(...scores);
     return candidates
       .map((c, i) => ({ ...c, score: scores[i] }))
-      .filter(c => c.score >= best - MAX_SCORE_GAP)
+      .filter(c => c.score >= best - MAX_SCORE_GAP || hasTerm(c))
       .sort((a, b) => b.score - a.score)
       .slice(0, MAX_PASSAGES);
   } catch (err) {

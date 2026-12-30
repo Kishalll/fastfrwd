@@ -15,6 +15,20 @@ test('a video title counts as a match', () => {
   assert.deepEqual(ids(bm25Search(chunks, 'lecture 12')), ['a', 'b']);
 });
 
+test('terms with symbols are not mixed up with their neighbours', () => {
+  const chunks = [
+    chunk('c', 'c frees memory by hand'), chunk('cpp', 'c++ frees memory by hand'), chunk('cs', 'c# frees memory by itself'),
+    chunk('101', 'the CS-101 exam'), chunk('201', 'the CS-201 exam'), chunk('square', 'the slope of x^2'), chunk('cube', 'the slope of x^3 is 3 x 2'),
+  ];
+  const first = (query) => ids(bm25Search(chunks, query))[0];
+  assert.deepEqual(['C++ memory', 'C memory', 'C# memory', 'cs-101 exam', 'cs-201 exam', 'slope of x^2?'].map(first), ['cpp', 'c', 'cs', '101', '201', 'square']);
+});
+
+test('joined words are still found by their parts', () => {
+  const chunks = [chunk('a', 'split it into mini-batches, about 13,000.'), chunk('b', 'something else')];
+  for (const query of ['mini batches', 'mini-batches', '13,000', 'batches?']) assert.deepEqual(ids(bm25Search(chunks, query)), ['a'], query);
+});
+
 test('no match gives an empty list', () => {
   assert.deepEqual(bm25Search([chunk('a', 'hello')], 'zebra'), []);
 });

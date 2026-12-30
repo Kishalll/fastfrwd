@@ -55,6 +55,12 @@ async function buildIndex() {
     const chunks = chunkText(text, { sourceId, sourceType: 'video', sourceName: title, videoId: id }, segments);
     store.addSource(sourceId, { type: 'video', name: title }, chunks, await embedChunks(chunks));
   }
+  // Short notes with terms that look alike, spoken captions have almost none
+  for (const file of fs.readdirSync(join(here, 'notes'))) {
+    const sourceId = `file_${file}`;
+    const chunks = chunkText(fs.readFileSync(join(here, 'notes', file), 'utf-8'), { sourceId, sourceType: 'file', sourceName: file });
+    store.addSource(sourceId, { type: 'file', name: file }, chunks, await embedChunks(chunks));
+  }
 }
 
 // Ask through the real chat route, so badges and timings are what a user gets

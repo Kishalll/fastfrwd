@@ -44,6 +44,17 @@ test('only related videos are used as sources', async () => {
   assert.doesNotMatch(context(), /loops repeat code/);
 });
 
+test('a passage with the exact term stays, even when the reranker underrates it', async () => {
+  for (const [id, text] of [['plain', 'c frees memory by hand'], ['plus', 'C++ frees memory with delete']]) {
+    store.addSource(id, { type: 'file', name: id }, [
+      { id: `${id}_chunk_0`, text, metadata: { sourceId: id, sourceName: id, sourceType: 'file' } },
+    ], [[1, 0]]);
+  }
+  fake.underrates = 'C++';
+  assert.deepEqual(names(await processMessage('s20', 'free memory in c++?', 'key')), ['plain', 'plus']);
+  assert.deepEqual(names(await processMessage('s21', 'free memory in c?', 'key')), ['plain']);
+});
+
 test('a broad request still gets passages to work with', async () => {
   const result = await processMessage('s2', 'quiz me', 'key');
   assert.equal(names(result).length, 3);
