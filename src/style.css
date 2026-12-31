@@ -70,8 +70,10 @@ label { font-weight: 700; }
 
 /* Header */
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
-.brand { padding: 8px 18px; border-radius: 3px; background: var(--paper); font-size: 22px; font-weight: 700; text-decoration: none; }
-.brand { display: inline-flex; align-items: center; gap: 10px; }
+/* Written by hand, underlined with a red pen */
+.brand { position: relative; padding-bottom: 14px; border-radius: 3px; color: #fff; font: 700 30px/32px var(--hand); text-decoration: none; }
+.brand:hover { color: var(--cover-line); }
+.brand svg { position: absolute; left: 0; bottom: 0; width: 100%; height: 14px; color: #ff8f87; }
 .top-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
 .top-left > a:not(.brand) { display: inline-flex; align-items: center; min-height: 46px; color: #fff; }
 .top-left > a:not(.brand):hover { color: var(--cover-line); }
@@ -334,9 +336,10 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
 .command-menu [aria-selected="true"] { border-left-color: var(--red); }
 .command-menu [role="option"] b { color: var(--red); }
 .command-menu p { padding: 10px 20px; color: var(--ink-soft); font-size: 16px; line-height: 23px; }
-.starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 12px; width: 100%; }
-.starters button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 18px; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); text-align: left; cursor: pointer; transition: background-color var(--fast); }
-.starters button:hover { background: var(--tint); }
+.starters { display: flex; flex-direction: column; gap: 20px; width: 100%; }
+.starter-commands { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 12px; width: 100%; }
+.starter-commands button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 18px; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); text-align: left; cursor: pointer; transition: background-color var(--fast); }
+.starter-commands button:hover { background: var(--tint); }
 .starters b { color: var(--red); font-size: 20px; }
 
 /* Quiz */

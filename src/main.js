@@ -1115,10 +1115,10 @@ function setupEventListeners() {
   addMenu(els.mode, { note: (mode) => MODE_NOTES[mode] });
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handleStarterPromptClick);
-  els.starters.append(...COMMANDS.map(({ name, short }) => {
+  els.starters.firstElementChild.append(...COMMANDS.filter(({ short }) => short).map(({ name, short }) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.dataset.command = name;
+    button.dataset.prompt = `/${name} `; // a topic can follow
     button.innerHTML = '<b></b><span></span>';
     button.firstElementChild.textContent = `/${name}`;
     button.lastElementChild.textContent = short;
@@ -1131,9 +1131,9 @@ function setupEventListeners() {
 }
 
 function handleStarterPromptClick(event) {
-  const { command } = event.target.closest('button')?.dataset || {};
-  if (!command) return;
-  els.chatInput.value = `/${command} `; // a topic can follow
+  const { prompt } = event.target.closest('button')?.dataset || {};
+  if (!prompt) return;
+  els.chatInput.value = prompt;
   autoResizeTextarea();
   els.chatInput.focus();
 }

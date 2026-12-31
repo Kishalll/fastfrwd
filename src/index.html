@@ -8,12 +8,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Andika:ital,wght@0,400;0,700;1,400&family=Kalam:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <header class="top">
     <div class="top-left">
-      <a class="brand" href="/" data-view="home" aria-label="FastFrwd, home"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
+      <a class="brand" href="/" data-view="home" aria-label="FastFrwd, home">FastFrwd<svg viewBox="0 0 120 14" preserveAspectRatio="none" aria-hidden="true"><path d="M2 9C30 5 62 4 98 6M98 1l8 5.5-8 5.5M107 1l8 5.5-8 5.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" /></svg></a>
       <a class="in-session" href="/sessions" hidden>All sessions</a>
       <p id="session-title" class="session-title renamable hand in-session" tabindex="0" title="Double-click to rename" hidden></p>
     </div>
@@ -25,6 +26,7 @@
     <nav id="nav-session" class="in-session" aria-label="This session" hidden>
       <a href="/" data-view="sources">Sources</a>
       <a href="/" data-view="past-chats">Chats</a>
+      <a href="/settings" data-view="settings">Settings</a>
       <button type="button" id="new-chat" class="btn nav-new">New chat</button>
     </nav>
   </header>
@@ -148,7 +150,14 @@
             <h1 class="hand">Ask your first question</h1>
             <p id="key-missing">NVIDIA needs a free key before it can answer. Add it in <a href="/settings">Settings</a>, or pick another AI under "Answer with".</p>
             <p>Or start with one of these. They use the sources of this session.</p>
-            <div id="starters" class="starters"></div>
+            <div id="starters" class="starters">
+              <div class="starter-commands"></div>
+              <div class="field-row">
+                <button type="button" class="btn" data-prompt="Teach me the 3 main ideas from my sources in plain language.">Teach me the 3 main ideas</button>
+                <button type="button" class="btn" data-prompt="Create a 30 minute revision plan based on my sources.">Make a 30 minute revision plan</button>
+                <button type="button" class="btn" data-prompt="Explain the hardest part of my sources in simple words, with an example.">Explain the hardest part simply</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
