@@ -27,7 +27,7 @@ If u have [OpenCode](https://opencode.ai), [Codex](https://developers.openai.com
 
 A session is one subject, with its own videos, files and chats. U can add a whole YouTube playlist or single videos. Every chat in it answers from those sources only. A playlist only loads while its session is open. Open another session and it pauses until u come back.
 
-Ur sessions and chats are saved on ur own computer in `server/data`. Open, continue or delete a chat under Past chats.
+Ur sessions and chats are saved on ur own computer in `server/data`. Open, continue or delete a chat under Chats.
 
 Each chat has a mode: Normal, Code, Maths or Theory. It only changes how answers are written.
 

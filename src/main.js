@@ -55,6 +55,7 @@ const els = {
   ringHint: $('#ring-hint'),
   sessionList: $('#session-list'),
   sessionsStatus: $('#sessions-status'),
+  undoArea: $('#undo-area'),
   sessionName: $('#session-name'),
   newPlaylistUrl: $('#new-playlist-url'),
   newAddPlaylist: $('#new-add-playlist'),
@@ -128,12 +129,13 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
-const VIEWS = { home: 'Home', sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Past chats', settings: 'Settings' };
+const VIEWS = { home: 'Home', sessions: 'Sessions', 'new-session': 'New session', chat: 'Chat', sources: 'Sources', 'past-chats': 'Chats', settings: 'Settings' };
 const IN_SESSION = ['chat', 'sources', 'past-chats'];
 const SIDE_SOURCES = 8;
 // Neighbours look different, and none is close to the green of the page
 const COVERS = ['#27408b', '#b3262b', '#d9a11f', '#7cae3a', '#6b3f8f', '#c4581a', '#3d8fc4', '#c7437a', '#74cba6', '#2b2f3a'];
 const DOUBLE_CLICK_MS = 350;
+const UNDO_MS = 5000;
 const PINNED_HEIGHT = 48; // the strip that stays of a question, same as in style.css
 const LONG_QUESTION = 160; // longer ones are not written by hand
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
@@ -151,6 +153,55 @@ const MODE_NOTES = {
   maths: 'Solves it in steps, then checks the result',
   theory: 'Explains the idea in words',
 };
+
+// ===== MOTION =====
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)'; // same as in style.css
+const EASE_IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const root = document.documentElement;
+const isStill = () => lessMotion.matches || root.classList.contains('by-key');
+let moving = null; // the running change between two looks of the page
+
+// Changes the page with a short fade. style.css knows which parts move for each kind.
+async function withMotion(kind, change) {
+  // The end of an answer has nothing to do with the last key
+  if (!document.startViewTransition || (kind !== 'answer' && root.classList.contains('by-key'))) return change();
+  const move = lessMotion.matches ? 'page' : kind;
+  root.dataset.move = move;
+  const transition = document.startViewTransition(() => {
+    change();
+    if (move === 'page') root.dataset.move = 'page-new';
+  });
+  moving = transition;
+  transition.ready.catch(() => {}); // the next click came first
+  transition.finished.finally(() => {
+    if (moving !== transition) return;
+    moving = null;
+    delete root.dataset.move;
+  });
+  await transition.updateCallbackDone;
+}
+
+// Something new comes to its place from a little way off
+function arrive(el, from = '0 16px', delay = 0) {
+  el.animate([{ opacity: 0, translate: lessMotion.matches ? 'none' : from }, {}], { duration: 260, delay, easing: EASE_OUT, fill: 'backwards' });
+}
+const inTurn = (i, step) => Math.min(i, 8) * step;
+
+async function dropOut(el) {
+  if (!isStill()) await el.animate([{}, { opacity: 0, translate: '0 90px' }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished;
+}
+
+async function foldAway(row) {
+  if (!isStill()) {
+    row.style.overflow = 'clip';
+    await row.animate([
+      { height: `${row.offsetHeight}px`, minHeight: 0 },
+      { height: 0, minHeight: 0, paddingBlock: 0, borderWidth: 0, opacity: 0 },
+    ], { duration: 200, easing: EASE_OUT }).finished;
+  }
+  row.remove();
+}
 
 // ===== INIT =====
 async function init() {
@@ -170,12 +221,20 @@ async function init() {
 }
 
 // ===== PAGES =====
-async function showView() {
+async function showView(kind = 'page') {
   const asked = location.hash.slice(1);
   const name = Object.hasOwn(VIEWS, asked) ? asked : 'home';
   // Reloaded, or came back from the New session page
   if (IN_SESSION.includes(name) && !state.session) return reopenSession();
   if (name === 'new-session' && state.isStreaming) return go('chat');
+
+  const current = $('.view:not([hidden])');
+  if (!current || current.id === `view-${name}`) putView(name);
+  else await withMotion(kind, () => putView(name));
+}
+
+function putView(name) {
+  const deleted = finishDelete(); // the message belongs to the page it was on
   if (name === 'new-session' && !state.isDraft) {
     leaveSession();
     state.isDraft = true;
@@ -198,12 +257,18 @@ async function showView() {
 
   if (name === 'chat') scrollToBottom();
   if (name === 'settings') refreshSettingsKeyStatus();
-  if (name === 'sessions' || name === 'settings') await loadSessions();
+  if (name === 'settings') loadSessions();
+  if (name === 'sessions') {
+    els.sessionList.replaceChildren(); // or the books of last time show for a moment
+    deleted.then(() => loadSessions()).then(() => {
+      for (const book of els.sessionList.children) arrive(book, '0 40px', book.style.getPropertyValue('--distance') * 50);
+    });
+  }
 }
 
-function go(name) {
+async function go(name, kind) {
   if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
-  showView();
+  await showView(kind);
   window.scrollTo(0, 0);
   $('.view:not([hidden])')?.focus();
 }
@@ -214,6 +279,7 @@ async function api(method, path, body) {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
+    keepalive: method === 'DELETE', // the page can be closing
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.error) throw new Error(data.error || 'the server did not answer');
@@ -233,7 +299,7 @@ function showSessionName(name) {
   state.session.name = name;
   if (!els.sessionTitle.isContentEditable) els.sessionTitle.textContent = name; // not while it is being changed
   els.sourcesOwner.textContent = name;
-  els.pastTitle.textContent = `Past chats in ${name}`;
+  els.pastTitle.textContent = `Chats in ${name}`;
 }
 
 // Forget everything on the page about the open session. The server pauses what it was loading.
@@ -252,7 +318,7 @@ function leaveSession() {
 }
 
 /**
- * Open a session at one of its chats, or at the last used one
+ * Load a session, with one of its chats or the last used one ready on the Chat page
  */
 async function openSession(id, chatId) {
   const { session } = await api('POST', `/api/sessions/${encodeURIComponent(id)}/open`);
@@ -303,12 +369,14 @@ async function loadSessions(place = 0) {
   let sessions = [];
   try {
     ({ sessions } = await api('GET', '/api/sessions'));
+    sessions = sessions.filter(({ id }) => !deletedIds.has(id));
   } catch (err) {
     setStatus(els.sessionsStatus, `Could not load your sessions: ${err.message}`, 'error');
   }
   els.settingsClearSources.disabled = !sessions.some(({ videos, files }) => videos + files > 0);
   els.sessionList.replaceChildren(...sessions.map((session) => {
     const li = document.createElement('li');
+    li.dataset.sessionId = session.id;
     li.append(sessionCard(session));
     return li;
   }));
@@ -391,7 +459,8 @@ async function openFromList({ id }) {
   // Still open: nothing to load again, and nothing that is loading gets interrupted
   const isOpen = state.session?.id === id;
   if (!isOpen) await openSession(id);
-  go('chat');
+  await go('past-chats', 'book');
+  await moving?.finished; // the pop-up would open behind the growing book
   if (!isOpen) maybeShowResumeModal();
 }
 
@@ -464,22 +533,104 @@ function makeRenamable(el, getItem) {
   });
 }
 
-async function deleteFromList(session) {
+async function deleteFromList({ id, name, ...session }) {
   const holds = [describeSources(session), session.chats && plural(session.chats, 'chat')].filter(Boolean).join(' and ');
   const confirmed = await showConfirmDialog({
     title: 'Delete this session?',
-    message: holds ? `Its ${holds} are gone for good. Your other sessions stay.` : 'It is still empty. Your other sessions stay.',
-    detail: session.name,
+    message: `${holds ? `Its ${holds} are deleted too.` : 'It is still empty.'} Your other sessions stay.`,
+    detail: name,
     confirmText: 'Delete session',
   });
   if (!confirmed) return;
 
-  await api('DELETE', `/api/sessions/${session.id}`);
-  if (state.session?.id === session.id) leaveSession();
-  await loadSessions(bookRing.front());
-  setStatus(els.sessionsStatus, 'Session deleted.', 'success');
+  if (state.session?.id === id) {
+    leaveSession();
+    localStorage.removeItem('open_session');
+  }
+  deletedIds.add(id);
+  const place = bookRing.front();
+  const book = els.sessionList.querySelector('.front');
+  await dropOut(book);
+  await reloadBooks(place);
+  offerUndo({ id, what: 'session', path: `/api/sessions/${id}`, bringBack: () => reloadBooks(place), reload: loadSessions, status: els.sessionsStatus });
+}
+
+// The books that stay move to their new places. One that changes sides would fly across, so it only fades in.
+async function reloadBooks(place) {
+  const before = new Map([...els.sessionList.children].map((li) => {
+    const { transform, opacity } = getComputedStyle(li);
+    return [li.dataset.sessionId, { offset: li.style.getPropertyValue('--offset'), look: { transform, opacity } }];
+  }));
+  await loadSessions(place);
+  for (const li of isStill() ? [] : els.sessionList.children) {
+    const { offset, look } = before.get(li.dataset.sessionId) || {};
+    if (!look) {
+      arrive(li, '0 40px');
+      continue;
+    }
+    const isNear = Math.abs(offset - li.style.getPropertyValue('--offset')) < 1.6;
+    li.animate([isNear ? look : { opacity: 0 }, {}], { duration: 280, easing: EASE_IN_OUT });
+  }
   els.sessionList.inert = false;
   els.sessionList.querySelector('.front :is(button, a)').focus(); // the button that had focus is gone
+}
+
+// ===== UNDO =====
+// The server only hears about a deleted session or chat when the time to undo is over
+const deletedIds = new Set();
+let undoable = null; // what the Undo button that shows now brings back
+
+function offerUndo(deleted) {
+  finishDelete(); // the one before
+  const box = document.createElement('div');
+  box.className = 'undo';
+  box.innerHTML = `
+    <p></p>
+    <button type="button" class="btn undo-btn"><i></i><span>Undo</span></button>
+    <button type="button" class="undo-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 2l12 12M14 2L2 14" /></svg></button>
+  `;
+  box.querySelector('p').textContent = deleted.what === 'chat' ? 'Chat deleted.' : 'Session deleted.';
+  els.undoArea.replaceChildren(box);
+  arrive(box);
+
+  // What is left in the button is the time that is left. It waits for a mouse or the keyboard on the message.
+  const timer = box.querySelector('i').animate([{ transform: 'none' }, { transform: 'scaleX(0)' }], { duration: UNDO_MS, fill: 'forwards' });
+  timer.onfinish = finishDelete;
+  undoable = { ...deleted, timer };
+  const wait = () => { if (undoable?.timer === timer) timer.pause(); };
+  const goOn = () => { if (undoable?.timer === timer && !box.matches(':hover, :focus-within')) timer.play(); };
+  for (const type of ['pointerenter', 'focusin']) box.addEventListener(type, wait);
+  for (const type of ['pointerleave', 'focusout']) box.addEventListener(type, () => setTimeout(goOn));
+  box.querySelector('.undo-btn').addEventListener('click', async () => {
+    const { id, bringBack } = closeUndo() || {};
+    if (!id) return;
+    deletedIds.delete(id);
+    await bringBack();
+  });
+  box.querySelector('.undo-close').addEventListener('click', finishDelete);
+}
+
+function closeUndo() {
+  const closed = undoable;
+  if (!closed) return null;
+  undoable = null;
+  closed.timer.pause();
+  const box = els.undoArea.firstElementChild;
+  box.inert = true;
+  box.animate([{}, { opacity: 0 }], { duration: isStill() ? 0 : 140, fill: 'forwards' }).onfinish = () => box.remove();
+  return closed;
+}
+
+async function finishDelete() {
+  const { id, what, path, reload, status } = closeUndo() || {};
+  if (!id) return;
+  try {
+    await api('DELETE', path);
+  } catch (err) {
+    deletedIds.delete(id);
+    await reload().catch(() => {}); // it is still there
+    setStatus(status, `Could not delete the ${what}: ${err.message}`, 'error');
+  }
 }
 
 // AI tools on this computer that can answer instead of NVIDIA
@@ -545,8 +696,8 @@ async function refreshKnowledgeAndSnapshots(showResumePrompt) {
 }
 
 // Asks for a key where it can be pasted
-function showApiKeyPrompt(message) {
-  go('settings');
+async function showApiKeyPrompt(message) {
+  await go('settings');
   setStatus(els.settingsStatus, message, 'error');
   els.settingsApiKeyInput.focus();
 }
@@ -817,8 +968,11 @@ async function deferHeldJobs() {
 
 // ===== EVENT LISTENERS =====
 function setupEventListeners() {
-  window.addEventListener('hashchange', showView);
-  window.addEventListener('popstate', showView);
+  window.addEventListener('hashchange', () => showView()); // back and forward too
+  window.addEventListener('pagehide', finishDelete);
+  for (const type of ['keydown', 'pointerdown']) {
+    window.addEventListener(type, () => root.classList.toggle('by-key', type === 'keydown'), true);
+  }
 
   // Keys
   els.settingsSaveKey.addEventListener('click', saveSettingsApiKey);
@@ -846,7 +1000,7 @@ function setupEventListeners() {
   els.newAddPlaylist.addEventListener('click', loadPlaylist);
   els.newPlaylistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadPlaylist(); });
   els.newUpload.addEventListener('click', () => els.fileInput.click());
-  els.startChat.addEventListener('click', () => { go('chat'); els.chatInput.focus(); });
+  els.startChat.addEventListener('click', async () => { await go('chat'); els.chatInput.focus(); });
 
   // Playlist
   els.loadPlaylist.addEventListener('click', loadPlaylist);
@@ -863,7 +1017,9 @@ function setupEventListeners() {
   });
   els.fileInput.addEventListener('change', handleFileSelect);
   els.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); els.dropZone.classList.add('dragover'); });
-  els.dropZone.addEventListener('dragleave', () => els.dropZone.classList.remove('dragover'));
+  els.dropZone.addEventListener('dragleave', (e) => {
+    if (!els.dropZone.contains(e.relatedTarget)) els.dropZone.classList.remove('dragover'); // not when moving over its text
+  });
   els.dropZone.addEventListener('drop', handleFileDrop);
   els.fileList.addEventListener('click', onFileRowActionClick);
 
@@ -873,7 +1029,7 @@ function setupEventListeners() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
   els.chatInput.addEventListener('input', autoResizeTextarea);
-  els.sideToggle.addEventListener('click', () => showSide(els.sideToggle.getAttribute('aria-expanded') === 'false'));
+  els.sideToggle.addEventListener('click', () => withMotion('side', () => showSide(els.sideToggle.getAttribute('aria-expanded') === 'false')));
   showSide(localStorage.getItem('side') !== 'closed');
   // On a phone the page scrolls, not the messages. Capture sees both.
   document.addEventListener('scroll', () => { pinFrame ||= requestAnimationFrame(shrinkQuestions); }, { capture: true, passive: true });
@@ -1165,11 +1321,10 @@ function showLoading(done, total) {
   const title = next.querySelector('.video-title').textContent;
   setStatus(els.playlistStatus, total === 1 ? `Loading "${title}"` : `Loading video ${done + 1} of ${total}: ${title}`);
   els.playlistProgress.hidden = false;
-  els.playlistProgress.replaceChildren(...Array.from({ length: Math.min(total, 30) }, (_, i) => {
-    const box = document.createElement('i');
-    box.classList.toggle('full', i < Math.round((done / total) * Math.min(total, 30)));
-    return box;
-  }));
+  const count = Math.min(total, 30);
+  const boxes = els.playlistProgress.children;
+  if (boxes.length !== count) els.playlistProgress.replaceChildren(...Array.from({ length: count }, () => document.createElement('i')));
+  [...boxes].forEach((box, i) => box.classList.toggle('full', i < Math.round((done / total) * count)));
 }
 
 function markRemainingPlaylistItemsHeld() {
@@ -1321,8 +1476,8 @@ async function streamPlaylistRequest(endpoint, payload) {
 function handlePlaylistEvent(data) {
   if (data.videoCount !== undefined && data.videos) {
     setStatus(els.playlistStatus, data.videoCount === 1 ? `Found "${data.title}".` : `Found ${data.videoCount} videos in "${data.title}".`);
-    data.videos.forEach((v) => {
-      addVideoItem(v.id, v.title, v.duration, v.status || 'pending');
+    data.videos.forEach((v, i) => {
+      arrive(addVideoItem(v.id, v.title, v.duration, v.status || 'pending'), '0 10px', inTurn(i, 30));
       if (v.message) updateVideoItem(v.id, v.status || 'pending', v.message);
     });
     showLoading(data.processed, data.videoCount);
@@ -1392,13 +1547,13 @@ function addVideoItem(id, title, duration, status) {
   item.querySelector('.video-title').textContent = title;
   item.querySelector('.video-duration').textContent = duration === 'Unknown' ? '' : duration;
   updateVideoItem(id, status, '');
+  return item;
 }
 
 function updateVideoItem(videoId, status, message) {
   const item = document.getElementById(`video-${videoId}`);
   if (!item) return;
 
-  item.dataset.status = status;
   showRowStatus(item, status, message);
   const title = item.querySelector('.video-title').textContent;
   for (const [button, visible, action] of [
@@ -1417,6 +1572,9 @@ function showRowStatus(item, status, message) {
   const statusEl = item.querySelector('.row-status');
   statusEl.textContent = label;
   statusEl.dataset.tone = tone;
+  const isJustReady = status === 'done' && item.dataset.status && item.dataset.status !== 'done';
+  item.dataset.status = status;
+  if (isJustReady && !lessMotion.matches) statusEl.animate([{ scale: 0.8, opacity: 0.4 }, { scale: 1.12, opacity: 1, offset: 0.6 }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
   item.querySelector('.row-problem').textContent = status === 'failed' ? message || '' : '';
 }
 
@@ -1468,7 +1626,7 @@ async function uploadFiles(selected) {
   const { session } = state;
 
   // Show file items as pending
-  files.forEach(f => addFileItem(f.name, 'pending'));
+  files.forEach((f, i) => arrive(addFileItem(f.name, 'pending'), '0 10px', inTurn(i, 30)));
   setStatus(els.uploadStatus, `Loading ${files.length === 1 ? files[0].name : `${files.length} files`}...`);
 
   const formData = new FormData();
@@ -1526,24 +1684,23 @@ function addFileItem(filename, status, info) {
     item = document.createElement('div');
     item.className = 'file-item';
     item.dataset.filename = filename;
+    item.innerHTML = `
+      <span class="file-name"></span>
+      <span class="video-duration"></span>
+      <span class="row-status"></span>
+      <button type="button" class="text-btn source-retry-btn"></button>
+      <button type="button" class="text-btn source-remove-btn" data-source-type="file">Remove</button>
+      <p class="row-problem"></p>
+    `;
     els.fileList.prepend(item);
   }
 
-  item.dataset.status = status;
   if (info?.id) item.dataset.itemId = info.id;
   if (info?.sourceId) {
     item.dataset.sourceId = info.sourceId;
     item.dataset.sourceType = 'file';
   }
 
-  item.innerHTML = `
-    <span class="file-name"></span>
-    <span class="video-duration"></span>
-    <span class="row-status"></span>
-    <button type="button" class="text-btn source-retry-btn">Try again</button>
-    <button type="button" class="text-btn source-remove-btn" data-source-type="file">Remove</button>
-    <p class="row-problem"></p>
-  `;
   item.querySelector('.file-name').textContent = filename;
   item.querySelector('.video-duration').textContent = fileKind(filename);
   showRowStatus(item, status, info?.message);
@@ -1551,13 +1708,16 @@ function addFileItem(filename, status, info) {
   const { sourceId, itemId } = item.dataset;
   const retry = item.querySelector('.source-retry-btn');
   retry.hidden = !((status === 'failed' || status === 'held') && itemId);
+  retry.disabled = false;
   retry.dataset.itemId = itemId || '';
-  if (status === 'held') retry.textContent = 'Load';
+  retry.textContent = status === 'held' ? 'Load' : 'Try again';
   retry.setAttribute('aria-label', `${retry.textContent}: ${filename}`);
   const remove = item.querySelector('.source-remove-btn');
   remove.hidden = !(status === 'done' && sourceId);
+  remove.disabled = false;
   remove.dataset.sourceId = sourceId || '';
   remove.setAttribute('aria-label', `Remove: ${filename}`);
+  return item;
 }
 
 function fileKind(filename) {
@@ -1579,6 +1739,8 @@ async function sendMessage() {
 
   appendQuestion(message);
   const entry = appendAnswer();
+  arrive(entry.previousElementSibling.querySelector('h2'), '0 28px');
+  arrive(entry, '0 0', 140);
   const live = entry.querySelector('.text');
   live.className = 'text waiting';
   live.setAttribute('role', 'status');
@@ -1621,7 +1783,12 @@ async function sendMessage() {
     cancelAnimationFrame(frame);
 
     if (!answer) throw new Error(problem || 'no answer came back');
-    renderAnswer(entry, answer, sources);
+    const finish = () => {
+      renderAnswer(entry, answer, sources);
+      entry.querySelectorAll('.margin > *').forEach((proof, i) => arrive(proof, '10px 0', 160 + inTurn(i, 40)));
+    };
+    if ($('#view-chat').hidden) finish();
+    else await withMotion('answer', finish);
     // It came in one piece: start reading at the question, not at the end
     if (pieces === 1) entry.parentElement.scrollIntoView({ block: 'start' });
   } catch (err) {
@@ -1672,7 +1839,6 @@ const questionSizes = new ResizeObserver((sizes) => {
   for (const { target } of sizes) target.style.setProperty('--lift', `${Math.max(0, target.offsetHeight - PINNED_HEIGHT)}px`);
   shrinkQuestions();
 });
-const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let pinFrame = 0;
 
 // --shrink goes from 0 to 1 with the scrolling, so it never jumps and can turn around halfway
@@ -1834,9 +2000,9 @@ async function showChat(id) {
   if (state.session === session) switchToChat(id, chat);
 }
 
-function startNewChat() {
+async function startNewChat() {
   switchToChat(crypto.randomUUID(), { messages: [] });
-  go('chat');
+  await go('chat');
   els.chatInput.focus();
 }
 
@@ -1847,8 +2013,9 @@ function nameChatCard(card, title) {
 
 async function loadChats() {
   const { session } = state;
-  const { chats } = await (await fetch(sessionUrl('/chat/chats'))).json();
+  const { chats: saved } = await (await fetch(sessionUrl('/chat/chats'))).json();
   if (state.session !== session) return [];
+  const chats = saved.filter(({ id }) => !deletedIds.has(id));
   els.chatList.replaceChildren(...chats.map(({ id, title, preview, updatedAt, mode }) => {
     const card = document.createElement('li');
     card.className = 'chat-card';
@@ -1933,34 +2100,59 @@ async function onChatListClick(event) {
       await showChat(card.dataset.chatId);
       go('chat');
     } else {
-      await removeChat(card.dataset.chatId, card.querySelector('.chat-title').textContent);
+      await removeChat(card);
     }
   } catch (err) {
     setStatus(els.chatsStatus, `That did not work: ${err.message}`, 'error');
   }
 }
 
-async function removeChat(id, title) {
+async function removeChat(card) {
+  const id = card.dataset.chatId;
   const confirmed = await showConfirmDialog({
     title: 'Delete this chat?',
-    message: 'Its questions and answers are gone for good. Your videos and files stay.',
-    detail: title,
+    message: 'Its questions and answers are deleted too. Your videos and files stay.',
+    detail: card.querySelector('.chat-title').textContent,
     confirmText: 'Delete chat',
   });
   if (!confirmed) return;
 
-  const response = await fetch(sessionUrl(`/chat/chats/${encodeURIComponent(id)}`), { method: 'DELETE' });
-  if (!response.ok && response.status !== 404) throw new Error('the chat could not be deleted');
-  if (id === state.chatId) switchToChat(crypto.randomUUID(), { messages: [] });
+  const path = sessionUrl(`/chat/chats/${encodeURIComponent(id)}`);
+  deletedIds.add(id);
+  const instead = id === state.chatId && crypto.randomUUID();
+  if (instead) switchToChat(instead, { messages: [] });
+  await dropOut(card);
+  await reloadChatCards();
+  offerUndo({
+    id,
+    what: 'chat',
+    path,
+    bringBack: async () => {
+      if (instead && state.chatId === instead) await showChat(id);
+      await reloadChatCards();
+    },
+    reload: loadChats,
+    status: els.chatsStatus,
+  });
+}
+
+// The cards that stay move to their new places
+async function reloadChatCards() {
+  const before = new Map([...els.chatList.children].map((card) => [card.dataset.chatId, card.getBoundingClientRect()]));
   await loadChats();
-  setStatus(els.chatsStatus, 'Chat deleted.', 'success');
+  for (const card of isStill() ? [] : els.chatList.children) {
+    const old = before.get(card.dataset.chatId);
+    const now = card.getBoundingClientRect();
+    if (!old) arrive(card, '0 40px');
+    else card.animate([{ translate: `${old.x - now.x}px ${old.y - now.y}px` }, {}], { duration: 280, easing: EASE_IN_OUT });
+  }
   els.chatList.querySelector('button').focus(); // the button that had focus is gone
 }
 
 async function clearAllSourcesFromSettings() {
   const confirmed = await showConfirmDialog({
     title: 'Remove all sources?',
-    message: 'Every session loses its videos and files. Your past chats and your key stay.',
+    message: 'Every session loses its videos and files. Your chats and your key stay.',
     confirmText: 'Remove all sources',
   });
   if (!confirmed) return;
@@ -2058,6 +2250,7 @@ function addMenu(select, { note = () => '', footer = '' } = {}) {
     menu.style.minWidth = `${box.width}px`;
     menu.style.maxHeight = `${Math.max(120, goesUp ? above : below)}px`;
     menu.style.top = goesUp ? 'auto' : `${box.bottom + 4}px`;
+    menu.style.transformOrigin = goesUp ? 'bottom left' : 'top left'; // grows out of the button
     menu.style.bottom = goesUp ? `${innerHeight - box.top + 4}px` : 'auto';
     menu.style.left = `${Math.max(12, Math.min(box.left, button.closest('form, section').getBoundingClientRect().right - menu.offsetWidth))}px`;
   };
@@ -2227,12 +2420,13 @@ function extractVideoIdFromSource(source) {
 
 function hydrateVideoItemFromSnapshot(item) {
   const status = item.status || 'pending';
-  addVideoItem(item.videoId, item.title || `Video ${item.videoId}`, item.duration || 'Unknown', status);
+  const row = addVideoItem(item.videoId, item.title || `Video ${item.videoId}`, item.duration || 'Unknown', status);
   updateVideoItem(item.videoId, status, item.message || '');
+  return row;
 }
 
 function hydrateFileItemFromSnapshot(item) {
-  addFileItem(item.filename || item.id, item.status || 'pending', {
+  return addFileItem(item.filename || item.id, item.status || 'pending', {
     id: item.id,
     sourceId: item.sourceId,
     chunkCount: item.chunkCount || 0,
@@ -2242,18 +2436,10 @@ function hydrateFileItemFromSnapshot(item) {
   });
 }
 
+// Rows that are there already stay, so what moves in them is not cut off
 function hydratePendingStates() {
-  const playlistItems = state.playlistSnapshot?.pending?.items || [];
-  if (playlistItems.length > 0) {
-    els.videoList.innerHTML = '';
-    playlistItems.forEach(hydrateVideoItemFromSnapshot);
-  }
-
-  const fileItems = state.uploadSnapshot?.pending?.items || [];
-  if (fileItems.length > 0) {
-    els.fileList.innerHTML = '';
-    fileItems.forEach(hydrateFileItemFromSnapshot);
-  }
+  els.videoList.prepend(...(state.playlistSnapshot?.pending?.items || []).map(hydrateVideoItemFromSnapshot));
+  els.fileList.prepend(...(state.uploadSnapshot?.pending?.items || []).map(hydrateFileItemFromSnapshot).reverse());
 }
 
 function reconcileRowsWithKnownSources(sources) {
@@ -2436,7 +2622,7 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
   const thing = sourceType === 'video' ? 'video' : 'file';
   const confirmed = await showConfirmDialog({
     title: `Remove this ${thing}?`,
-    message: 'You can no longer ask about it in this session. Your past chats stay.',
+    message: 'You can no longer ask about it in this session. Your chats stay.',
     detail: label,
     confirmText: 'Remove',
   });
@@ -2460,8 +2646,9 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
       throw new Error(data.error || 'Could not remove this source');
     }
 
-    if (row && sourceType !== 'video') {
-      row.remove();
+    // The server lists a file uploaded since it started as removed, so it can be uploaded again. That row stays.
+    if (row && sourceType !== 'video' && !state.uploadSnapshot?.pending?.items.some((item) => item.sourceId === sourceId)) {
+      await foldAway(row);
     }
 
     if (row && sourceType === 'video') {
@@ -2469,7 +2656,7 @@ async function removeKnowledgeSource(sourceId, sourceType, label, row, button) {
       // Retry only works while the server still has this video's playlist loaded
       const canRetry = state.playlistSnapshot?.pending?.items.some((item) => item.videoId === videoId);
       if (!canRetry) {
-        row.remove();
+        await foldAway(row);
       } else {
         updateVideoItem(videoId, 'held', 'Removed.');
       }

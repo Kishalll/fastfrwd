@@ -15,7 +15,13 @@
   --page-end: 28px;
   --font: 'Andika', Verdana, sans-serif;
   --hand: 'Kalam', 'Andika', cursive;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --fast: 0.14s; /* press, hover, and everything that leaves */
+  --base: 0.2s; /* menus, pages */
+  --slow: 0.28s; /* pop-ups */
 }
+.by-key { --fast: 0s; --base: 0s; --slow: 0s; } /* set in main.js, someone using the keyboard does not wait */
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
@@ -43,6 +49,7 @@ label { font-weight: 700; }
   display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 20px;
   border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); color: var(--ink);
   font-weight: 700; text-decoration: none; cursor: pointer;
+  transition: background-color var(--fast), border-color var(--fast), color var(--fast), opacity var(--base), transform var(--fast) var(--ease-out);
 }
 .btn:hover { background: var(--tint); color: var(--ink); }
 .btn:disabled { opacity: 0.55; cursor: default; }
@@ -73,6 +80,7 @@ label { font-weight: 700; }
 .top nav a { display: inline-flex; align-items: center; min-height: 46px; padding: 0 16px; border-radius: 3px; color: #fff; text-decoration: none; }
 .top nav .nav-new { margin-left: 12px; border-color: #fff; background: none; color: #fff; }
 .top nav a:hover, .top nav .nav-new:hover { background: #2c7159; color: #fff; }
+.top nav a:not(.btn), .side-sources button, .side-toggle, .menu-button, .session-new a { transition: background-color var(--fast), color var(--fast); }
 .top nav a[aria-current], .top nav a[aria-current]:hover { background: #fff; color: var(--ink); font-weight: 700; }
 .top :focus-visible, .view-head :focus-visible { outline-color: #fff; }
 
@@ -171,9 +179,9 @@ label { font-weight: 700; }
 .session-new a:focus-visible { outline-color: #fff; }
 .plus { width: 58px; height: 58px; background: linear-gradient(#fff, #fff) center / 58px 5px no-repeat, linear-gradient(#fff, #fff) center / 5px 58px no-repeat; }
 @media (prefers-reduced-motion: no-preference) {
-  .session-card { transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
-  .ring-btn { transition: transform 0.14s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.14s, color 0.14s; }
-  .ring-btn svg { transition: transform 0.14s cubic-bezier(0.23, 1, 0.32, 1); }
+  .session-card { transition: transform var(--base) var(--ease-out); }
+  .ring-btn { transition: transform var(--fast) var(--ease-out), background-color var(--fast), color var(--fast); }
+  .ring-btn svg { transition: transform var(--fast) var(--ease-out); }
   .ring-next:hover svg { transform: translateX(6px); }
   .ring-back:hover svg { transform: translateX(-6px) scaleX(-1); }
   .ring-btn:active { transform: scale(0.93); }
@@ -308,8 +316,11 @@ label { font-weight: 700; }
 .menu {
   inset: auto; margin: 0; padding: 0; width: max-content; max-width: min(480px, calc(100vw - 24px)); overflow: hidden;
   border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 18px rgba(6, 32, 22, 0.35);
+  transition: opacity var(--base) var(--ease-out), transform var(--base) var(--ease-out), display var(--base), overlay var(--base);
+  transition-behavior: allow-discrete;
 }
 .menu:popover-open { display: flex; flex-direction: column; }
+.menu:not(:popover-open) { opacity: 0; pointer-events: none; transition-duration: var(--fast); }
 .menu-list { overflow-y: auto; overscroll-behavior: contain; }
 .menu-list:focus-visible { outline: none; } /* the active row shows where you are */
 .menu [role="option"] {
@@ -331,7 +342,7 @@ label { font-weight: 700; }
 .steps > li { display: flex; gap: 20px; }
 .step-number {
   flex: 0 0 44px; height: 44px; display: flex; align-items: center; justify-content: center;
-  border: 3px solid var(--ink); border-radius: 50%; font-size: 21px; font-weight: 700;
+  border: 3px solid var(--ink); border-radius: 50%; font-size: 21px; font-weight: 700; transition: background-color var(--base), color var(--base);
 }
 .step-number.done { background: var(--ink); color: #fff; }
 .step { flex: 1; display: flex; flex-direction: column; gap: 10px; }
@@ -345,8 +356,8 @@ label { font-weight: 700; }
 #new-loading-slot:not(:has(.status-msg, button:not([hidden]))) { display: none; }
 .loading { display: flex; flex-direction: column; gap: 8px; }
 .progress { display: flex; gap: 4px; }
-.progress i { flex: 1; height: 16px; border: 2px solid var(--ink); }
-.progress i.full { background: var(--ink); }
+.progress i { flex: 1; height: 16px; border: 2px solid var(--ink); background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 / 0 100%; transition: background-size 0.28s var(--ease-out); }
+.progress i.full { background-size: 100% 100%; }
 .list-head, .video-item { display: grid; grid-template-columns: minmax(0, 1fr) 64px 92px 84px; gap: 0 12px; align-items: center; }
 .list-head { font-weight: 700; padding: 0 10px; }
 .source-list > div { padding: 5px 10px; border-bottom: 1px solid var(--line); }
@@ -358,12 +369,12 @@ label { font-weight: 700; }
 .row-problem:empty { display: none; }
 #video-list:not(:empty) + #videos-empty, .list-head:has(+ #video-list:empty) { display: none; }
 .video-item, .file-item { min-height: 54px; }
-.drop-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 30px; border: 3px dashed var(--ink); border-radius: 3px; cursor: pointer; }
-.drop-zone.dragover { background: var(--tint); }
+.drop-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 30px; border: 3px dashed var(--ink); border-radius: 3px; cursor: pointer; transition: background-color var(--fast), transform var(--base) var(--ease-out); }
+.drop-zone.dragover { background: var(--tint); border-style: solid; }
 .status-msg { padding: 2px 0; }
 .status-error { color: var(--red); }
 
-/* Past chats */
+/* Chats */
 .view-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 22px; color: #fff; }
 #view-past-chats .status-msg { margin-bottom: 18px; padding: 12px 18px; border-radius: 3px; background: var(--paper); }
 .chat-cards { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 24px; }
@@ -401,6 +412,23 @@ label { font-weight: 700; }
 .proof { width: min(520px, calc(100vw - 40px)); max-height: calc(100dvh - 40px); padding: 30px; border: 0; color: var(--ink); }
 .proof:not([open]) { display: none; }
 .proof::backdrop { background: rgba(16, 52, 39, 0.8); }
+/* After deleting. Floats, so the page stays where it is when it goes. */
+.undo-area { position: fixed; z-index: 5; bottom: 28px; left: 0; right: 0; width: fit-content; max-width: calc(100vw - 28px); margin: auto; }
+.undo { display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 22px; border-radius: 3px; background: var(--paper); box-shadow: 0 10px 26px rgba(4, 24, 16, 0.55); }
+.undo-btn { position: relative; overflow: hidden; isolation: isolate; }
+.undo-btn i { position: absolute; inset: 0; z-index: -1; background: #bcd0f3; transform-origin: 0 50%; }
+.undo-close { flex: none; width: 46px; height: 46px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 3px; background: none; cursor: pointer; transition: background-color var(--fast); }
+.undo-close:hover { background: var(--tint); }
+/* They leave faster than they come. display and overlay keep them on the page until they are gone. */
+.overlay, .overlay .slip, .proof, .proof::backdrop {
+  transition: opacity var(--slow) var(--ease-out), transform var(--slow) var(--ease-out), display var(--slow), overlay var(--slow);
+  transition-behavior: allow-discrete;
+}
+.overlay.hidden, .proof:not([open]), .proof:not([open])::backdrop { opacity: 0; pointer-events: none; }
+.overlay.hidden, .overlay.hidden .slip, .proof:not([open]), .proof:not([open])::backdrop { transition-duration: var(--fast); }
+@starting-style {
+  .overlay:not(.hidden), .proof[open], .proof[open]::backdrop, .menu:popover-open { opacity: 0; }
+}
 #proof-source strong { display: block; }
 #proof-text { overflow-wrap: anywhere; }
 
@@ -416,7 +444,7 @@ label { font-weight: 700; }
   .leaf-left { border-radius: 6px 6px 0 0; box-shadow: none; }
   .leaf-right { border-radius: 0 0 6px 6px; box-shadow: none; }
   #view-chat, #view-chat.side-closed { grid-template-columns: minmax(0, 1fr); }
-  .side { display: none; } /* the Sources and Past chats pages have the same lists */
+  .side { display: none; } /* the Sources and Chats pages have the same lists */
   .session-title { flex-basis: 100%; }
   .chat-page { border-radius: 6px; overflow: visible; }
   .messages { overflow: visible; background-attachment: scroll; }
@@ -470,6 +498,43 @@ label { font-weight: 700; }
   .chat-card, .chat-new { min-height: 200px; }
 }
 
+/* Between two looks of the page, see withMotion in main.js. What moves cannot be clicked meanwhile, so the menu at the top is never part of it. */
+:root { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--base); }
+/* The old page stays until the new one covers it, or the green would shine through the paper */
+[data-move="page"] .view, [data-move="book"] #view-sessions { view-transition-name: page-old; }
+[data-move="page-new"] .view { view-transition-name: page-new; }
+::view-transition-old(page-old) { animation-duration: 0.1s; animation-delay: 0.08s; }
+::view-transition-new(page-new) { animation-duration: 0.16s; animation-timing-function: ease-out; }
+[data-move="answer"] #messages { view-transition-name: messages; }
+/* The book of a session grows into the page with its chats, and the cover fades away over them */
+[data-move="book"] .front > .session-card, [data-move="book"] #view-past-chats { view-transition-name: book; }
+::view-transition-group(book) { overflow: clip; border-radius: 4px 14px 14px 4px; animation-duration: 0.42s; animation-timing-function: var(--ease-in-out); }
+::view-transition-old(book), ::view-transition-new(book) { height: 100%; object-fit: cover; object-position: 0 0; animation-duration: 0.22s; animation-delay: 0.14s; }
+/* The list next to the chat: only the edge between the two moves */
+[data-move="side"] .side { view-transition-name: side; }
+[data-move="side"] .chat-page { view-transition-name: chat-page; }
+::view-transition-group(side), ::view-transition-group(chat-page) { background: var(--paper); animation-duration: var(--slow); animation-timing-function: var(--ease-out); }
+::view-transition-old(side), ::view-transition-new(side), ::view-transition-old(chat-page), ::view-transition-new(chat-page) { height: 100%; overflow: clip; object-fit: none; object-position: 0 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(a, button).btn:active:not(:disabled) { transform: scale(0.97); }
+  .drop-zone.dragover { transform: scale(1.015); }
+  .menu:not(:popover-open) { transform: scale(0.97); }
+  .overlay.hidden .slip, .proof:not([open]) { transform: scale(0.98); }
+  @starting-style {
+    .menu:popover-open { transform: scale(0.95); }
+    .overlay:not(.hidden) .slip, .proof[open] { transform: translateY(16px) scale(0.97); }
+  }
+  /* The example lands on the desk, then the note is put on it */
+  .example-tabs, .example-page { animation: land 0.5s var(--ease-out) backwards; }
+  .example-proof { animation: put 0.36s var(--ease-out) 0.42s backwards; }
+}
+@keyframes land { from { opacity: 0; transform: translateY(28px); } }
+@keyframes put { from { opacity: 0; transform: translateY(-22px) rotate(1.5deg) scale(1.04); } }
+
 @media (prefers-reduced-motion: reduce) {
   .waiting::after { animation: none; }
+  .progress i { transition: none; }
 }
