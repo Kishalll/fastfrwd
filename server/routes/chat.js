@@ -5,6 +5,8 @@
 import { Router } from 'express';
 import { parseEngine } from '../services/agents.js';
 import { processMessage, citedSources, MODES } from '../services/ragEngine.js';
+import { runCommand } from '../services/commands.js';
+import { parseCommand } from '../../src/commands.js';
 import { addExchange, getConversation, listChats, renameChat, deleteChat } from '../services/chats.js';
 import { getSession, sourcesOf, touchSession } from '../services/sessions.js';
 
@@ -19,18 +21,20 @@ const isInOtherSession = (chatId, session) => {
  * POST /api/sessions/:sessionId/chat/message
  * Send a message and receive a streaming response
  * Body: { message, chatId, apiKey, sourceId?, engine?, mode? }
+ * A message like "/summarize max flow" runs that command.
  * engine is "opencode:some/model" for an AI tool on this computer, NVIDIA answers without it
  */
 router.post('/message', async (req, res) => {
   const { session } = req;
   const { message, chatId, apiKey, sourceId, engine, mode } = req.body;
   const agent = engine ? parseEngine(engine) : null;
+  const command = parseCommand(String(message || ''));
 
   if (!message) return res.status(400).json({ error: 'Message is required' });
   if (!chatId) return res.status(400).json({ error: 'Chat ID is required' });
   if (engine && !agent) return res.status(400).json({ error: 'Unknown AI tool' });
   if (mode && !MODES.has(mode)) return res.status(400).json({ error: 'Unknown mode' });
-  if (!agent && !apiKey) return res.status(400).json({ error: 'NVIDIA API key is required' });
+  if (!agent && !apiKey && command?.name !== 'find') return res.status(400).json({ error: 'NVIDIA API key is required' });
 
   if (isInOtherSession(chatId, session)) return res.status(404).json({ error: 'That chat belongs to another session' });
 
@@ -49,7 +53,10 @@ router.post('/message', async (req, res) => {
   const elapsed = () => Math.round(performance.now() - startedAt);
 
   try {
-    const { stream, passages, timings } = await processMessage(chatId, message, { apiKey, sourceIds, sourceId, agent, mode });
+    const onStatus = (text) => res.write(`event: status\ndata: ${JSON.stringify({ text })}\n\n`);
+    const { stream, passages, timings, extra = {} } = command
+      ? await runCommand(command, { apiKey, sourceIds, sourceId, agent, onStatus, history: getConversation(chatId).messages })
+      : await processMessage(chatId, message, { apiKey, sourceIds, sourceId, agent, mode });
 
     let fullResponse = '';
     for await (const token of stream) {
@@ -61,9 +68,10 @@ router.post('/message', async (req, res) => {
     // Known only now: the sources the answer cited
     const sources = citedSources(fullResponse, passages);
     res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
+    if (Object.keys(extra).length > 0) res.write(`event: extra\ndata: ${JSON.stringify(extra)}\n\n`);
     // The session can be deleted while the answer is written
     if (fullResponse && getSession(session.id)) {
-      addExchange(chatId, message, fullResponse, sources, mode, session.id);
+      addExchange(chatId, message, fullResponse, sources, mode, session.id, extra);
       touchSession(session);
     }
 
@@ -74,7 +82,7 @@ router.post('/message', async (req, res) => {
     res.write(`event: done\ndata: ${JSON.stringify({ fullLength: fullResponse.length, timings })}\n\n`);
 
   } catch (err) {
-    res.write(`event: error\ndata: ${JSON.stringify({ message: err.message })}\n\n`);
+    res.write(`event: error\ndata: ${JSON.stringify({ message: err.message, isHint: err.isHint })}\n\n`);
   }
 
   res.end();

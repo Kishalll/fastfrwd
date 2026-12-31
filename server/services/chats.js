@@ -39,14 +39,14 @@ export function getConversation(id) {
  * Save a question and its reply. Called once the reply is complete,
  * so a failed question never ends up in the history.
  */
-export function addExchange(id, question, reply, sources, mode, sessionId) {
+export function addExchange(id, question, reply, sources, mode, sessionId, extra) {
   const timestamp = new Date().toISOString();
   const chat = chats.get(id) || { id, sessionId, createdAt: timestamp, messages: [] };
   chat.updatedAt = timestamp;
   chat.mode = mode;
   chat.messages.push(
     { role: 'user', content: question, timestamp },
-    { role: 'assistant', content: reply, sources, timestamp },
+    { role: 'assistant', content: reply, sources, timestamp, ...extra },
   );
   chats.set(id, chat);
 

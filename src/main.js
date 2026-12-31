@@ -3,6 +3,10 @@ import DOMPurify from 'dompurify';
 import { createBookRing } from './bookRing.js';
 import { parseYoutubeLink } from './youtubeLink.js';
 import { pathTo, readPath } from './paths.js';
+import { COMMANDS, parseCommand } from './commands.js';
+import { createCommandMenu } from './commandMenu.js';
+import { renderQuiz } from './quiz.js';
+import { drawDiagram, toPicture } from './diagram.js';
 
 marked.setOptions({
   breaks: true,
@@ -1091,6 +1095,7 @@ function setupEventListeners() {
   els.fileList.addEventListener('click', onFileRowActionClick);
 
   // Chat
+  createCommandMenu(els.chatInput, $('#command-menu')); // before the next ones, it uses Enter first
   els.askForm.addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
   els.chatInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
@@ -1110,6 +1115,15 @@ function setupEventListeners() {
   addMenu(els.mode, { note: (mode) => MODE_NOTES[mode] });
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handleStarterPromptClick);
+  els.starters.append(...COMMANDS.map(({ name, short }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.command = name;
+    button.innerHTML = '<b></b><span></span>';
+    button.firstElementChild.textContent = `/${name}`;
+    button.lastElementChild.textContent = short;
+    return button;
+  }));
   els.newChat.addEventListener('click', startNewChat);
   els.sideNewChat.addEventListener('click', startNewChat);
   els.sideChats.addEventListener('click', onChatListClick);
@@ -1117,9 +1131,9 @@ function setupEventListeners() {
 }
 
 function handleStarterPromptClick(event) {
-  const { prompt } = event.target.closest('button')?.dataset || {};
-  if (!prompt) return;
-  els.chatInput.value = prompt;
+  const { command } = event.target.closest('button')?.dataset || {};
+  if (!command) return;
+  els.chatInput.value = `/${command} `; // a topic can follow
   autoResizeTextarea();
   els.chatInput.focus();
 }
@@ -1848,7 +1862,7 @@ function fileKind(filename) {
 async function sendMessage() {
   const message = els.chatInput.value.trim();
   if (!message || state.isStreaming) return;
-  if (!els.engine.value && !requireApiKey()) return;
+  if (!els.engine.value && parseCommand(message)?.name !== 'find' && !requireApiKey()) return; // finding needs no AI
 
   state.isStreaming = true;
   lockChats(true);
@@ -1876,6 +1890,21 @@ async function sendMessage() {
   live.textContent = state.sources.length > 0 ? 'Searching your sources' : 'Thinking';
 
   let answer = '';
+  let note; // below the text, while more of it is on its way
+  const showStep = (text) => {
+    if (!answer) {
+      live.textContent = text;
+      return;
+    }
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'text waiting';
+      const margin = document.createElement('div');
+      margin.className = 'margin';
+      entry.append(margin, note);
+    }
+    note.textContent = text;
+  };
   try {
     const response = await fetch(sessionUrl('/chat/message'), {
       method: 'POST',
@@ -1895,12 +1924,16 @@ async function sendMessage() {
     }
 
     let sources = [];
+    let extra;
     let problem = '';
+    let isHint = false;
     let frame = 0;
     let pieces = 0;
     for await (const { event, data } of readEvents(response.body)) {
       if (event === 'sources') sources = data;
-      if (event === 'error') problem = data.message;
+      if (event === 'extra') extra = data;
+      if (event === 'error') ({ message: problem, isHint = false } = data);
+      if (event === 'status') showStep(data.text);
       if (event !== 'token') continue;
       answer += data.token;
       pieces++;
@@ -1911,18 +1944,23 @@ async function sendMessage() {
     }
     cancelAnimationFrame(frame);
 
-    if (!answer) throw new Error(problem || 'no answer came back');
+    if (!answer) throw Object.assign(new Error(problem || 'no answer came back'), { isHint });
     const finish = () => {
-      renderAnswer(entry, answer, sources);
+      renderAnswer(entry, answer, sources, extra);
       entry.querySelectorAll('.margin > *').forEach((proof, i) => arrive(proof, '10px 0', 160 + inTurn(i, 40)));
     };
     if ($('#view-chat').hidden) finish();
     else await withMotion('answer', finish);
+    if (problem) { // it broke off halfway, so nothing was saved
+      if (wasNew) setNew(true);
+      entry.insertAdjacentHTML('beforeend', '<div class="margin"></div><div class="text problem" role="alert"></div>');
+      entry.lastElementChild.textContent = `It stopped here: ${problem.replace(/[.\s]+$/, '')}. This answer is not saved, ask again.`;
+    }
     // It came in one piece: start reading at the question, not at the end
     if (pieces === 1) entry.parentElement.scrollIntoView({ block: 'start' });
   } catch (err) {
     if (wasNew) setNew(true); // nothing was saved
-    showProblem(entry, err.message);
+    showProblem(entry, err.message, err.isHint);
     if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   }
 
@@ -1931,6 +1969,17 @@ async function sendMessage() {
   lockChats(false);
   loadChats().catch(() => {}); // the answer is on screen, the list can wait
   if (!$('#view-chat').hidden) els.chatInput.focus({ preventScroll: true });
+}
+
+// Asks something else than what is in the field, which stays
+function askNow(text) {
+  if (state.isStreaming) return;
+  const draft = els.chatInput.value;
+  els.chatInput.value = text;
+  sendMessage();
+  if (!state.isStreaming) return; // the key is missing
+  els.chatInput.value = draft;
+  autoResizeTextarea();
 }
 
 async function* readEvents(body) {
@@ -1953,11 +2002,19 @@ function appendQuestion(text) {
   entry.className = 'entry question';
   entry.classList.toggle('long', text.length > LONG_QUESTION || text.includes('\n'));
   entry.innerHTML = '<div class="margin"></div><h2></h2><div class="pinned" aria-hidden="true"></div>';
-  entry.querySelector('h2').textContent = text;
-  entry.querySelector('.pinned').textContent = text;
+  const command = parseCommand(text)?.name;
+  for (const el of [entry.querySelector('h2'), entry.querySelector('.pinned')]) {
+    el.textContent = text;
+    if (!command) continue;
+    const name = document.createElement('span');
+    name.className = 'cmd';
+    name.textContent = `/${command}`;
+    el.replaceChildren(name, text.trim().slice(name.textContent.length));
+  }
   // The question stays pinned as long as its own turn is on screen
   const turn = document.createElement('section');
   turn.className = 'turn';
+  if (command) turn.dataset.command = command;
   turn.append(entry);
   els.messages.append(turn);
   questionSizes.observe(entry);
@@ -2010,9 +2067,12 @@ function showLive(live, answer) {
   if (atBottom) scrollToBottom();
 }
 
-function showProblem(entry, message) {
+function showProblem(entry, message, isHint) {
   entry.innerHTML = '<div class="margin"></div><div class="text problem" role="alert"></div>';
-  entry.querySelector('.text').textContent = message.includes('(429)')
+  if (isHint) { // nothing went wrong
+    entry.querySelector('.text').classList.remove('problem');
+    entry.querySelector('.text').textContent = message;
+  } else entry.querySelector('.text').textContent = message.includes('(429)')
     ? 'NVIDIA is busy. Wait a minute, or choose another AI under "Answer with".'
     : `That did not work: ${message.replace(/[.\s]+$/, '')}. Try again, or choose another AI under "Answer with".`;
   scrollToBottom();
@@ -2021,12 +2081,29 @@ function showProblem(entry, message) {
 /**
  * One row per paragraph, with the proof for that paragraph in the margin
  */
-function renderAnswer(entry, markdown, sources = []) {
+function renderAnswer(entry, markdown, sources = [], { quiz, diagram } = {}) {
   const proofs = new Map(sources.flatMap((source) => {
     // Chats saved before the redesign only know the numbers
     const list = source.proofs || source.numbers.map((number) => ({ number, text: source.text }));
     return list.map((proof) => [proof.number, { ...proof, source }]);
   }));
+
+  const question = entry.previousElementSibling.querySelector('h2').textContent;
+  if (quiz) {
+    renderQuiz(entry, quiz, {
+      proofOf: ({ source, timestamp }) => {
+        const proof = proofs.get(source);
+        return [proofButton({ ...proof, timestamp }), proofFrom(proof.source.source)];
+      },
+      onExplain: (asked, right) => askNow(`Explain this in a different way: ${asked} The right answer is: ${right}`),
+      onMore: () => askNow(question),
+    });
+    return;
+  }
+  if (diagram) {
+    renderDiagram(entry, diagram, question, ({ source, timestamp }) => showProof({ ...proofs.get(source), timestamp }));
+    return;
+  }
 
   const page = document.createElement('div');
   page.innerHTML = renderMarkdown(markdown);
@@ -2053,8 +2130,37 @@ function renderAnswer(entry, markdown, sources = []) {
   const margin = document.createElement('div');
   margin.className = 'margin';
   const row = document.createElement('div');
+  row.className = 'answer-buttons';
   row.append(copy);
+  const { name, topic } = parseCommand(question) || {};
+  const next = { summarize: ['Quiz me on this', `/quiz ${topic}`], find: [`Explain ${topic}`, `Explain ${topic}`] }[name];
+  if (next && sources.length > 0) {
+    const button = document.createElement('button');
+    Object.assign(button, { type: 'button', className: 'btn', textContent: next[0] });
+    button.addEventListener('click', () => askNow(next[1].trim()));
+    row.append(button);
+  }
   entry.append(margin, row);
+}
+
+function renderDiagram(entry, diagram, question, onMinute) {
+  const { topic } = parseCommand(question);
+  entry.innerHTML = `
+    <div class="margin"></div><div class="text diagram-box"></div>
+    <div class="margin"></div><div class="text"><p>Click a step to see the minute it is explained.</p></div>
+    <div class="margin"></div><div class="answer-buttons"><button type="button" class="btn">Save as picture</button><button type="button" class="btn">Make it simpler</button></div>
+  `;
+  entry.querySelector('.diagram-box').append(drawDiagram(diagram, onMinute));
+  const [save, simpler] = entry.querySelectorAll('.btn');
+  save.addEventListener('click', async () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await toPicture(diagram, topic));
+    link.download = `${topic.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 60) || 'Diagram'}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  });
+  simpler.hidden = diagram.steps.length <= 4;
+  simpler.addEventListener('click', () => askNow(`/diagram ${topic.replace(/,?\s*with fewer steps$/i, '')} with fewer steps`.replace(/\s+/g, ' ')));
 }
 
 // The result is said next to the button: inside it a screen reader would not read it out
@@ -2147,9 +2253,9 @@ function switchToChat(id, { messages, mode }) {
   els.mode.value = mode || '';
   showPicked(els.mode);
   els.messages.replaceChildren();
-  for (const { role, content, sources } of messages) {
+  for (const { role, content, sources, quiz, diagram } of messages) {
     if (role === 'user') appendQuestion(content);
-    else renderAnswer(appendAnswer(), content, sources);
+    else renderAnswer(appendAnswer(), content, sources, { quiz, diagram });
   }
   markOpenChat();
 }

@@ -147,21 +147,20 @@
           <div>
             <h1 class="hand">Ask your first question</h1>
             <p id="key-missing">NVIDIA needs a free key before it can answer. Add it in <a href="/settings">Settings</a>, or pick another AI under "Answer with".</p>
-            <p>Or try one of these:</p>
-            <div id="starters" class="field-row">
-              <button type="button" class="btn" data-prompt="Teach me the 3 main ideas from my sources in plain language.">Teach me the 3 main ideas</button>
-              <button type="button" class="btn" data-prompt="Quiz me with 5 questions and explain each answer.">Quiz me with 5 questions</button>
-              <button type="button" class="btn" data-prompt="Create a 30 minute revision plan based on my sources.">Make a 30 minute revision plan</button>
-            </div>
+            <p>Or start with one of these. They use the sources of this session.</p>
+            <div id="starters" class="starters"></div>
           </div>
         </div>
       </div>
       <div class="entry ask">
         <div class="margin"></div>
         <div id="chat-slot">
+          <div id="command-menu" class="command-menu" role="listbox" aria-label="Commands" hidden>
+            <p>Arrow keys and Enter, or click one. A topic can follow, like <b>/summarize sorting</b></p>
+          </div>
           <form id="ask-form" class="ask-form">
             <div class="ask-row">
-              <textarea id="chat-input" class="hand" rows="1" placeholder="Ask a question" aria-label="Your question"></textarea>
+              <textarea id="chat-input" class="hand" rows="1" placeholder="Ask a question, or type /" aria-label="Your question" aria-autocomplete="list" aria-controls="command-menu"></textarea>
               <button type="submit" id="send-btn" class="btn btn-ask">Ask</button>
             </div>
             <div class="options">

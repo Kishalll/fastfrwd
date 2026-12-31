@@ -29,6 +29,8 @@ A session is one subject, with its own videos, files and chats. U can add a whol
 
 Ur sessions and chats are saved on ur own computer in `server/data`. Open, continue or delete a chat under Chats. The YouTube links u added are listed under Video history in Settings, to use them again.
 
+Type / in a chat for commands: /summarize gives the main ideas, /quiz asks u questions, /diagram draws how something works and /find lists every minute where something is said (no AI needed). A topic can follow, like /quiz 10 sorting.
+
 Each chat has a mode: Normal, Code, Maths or Theory. It only changes how answers are written.
 
 **NOTE** - This is still under development . Feel free to Report bugs or Suggest a feature by Starting a [new discussion](https://github.com/Kishalll/fastfrwd/discussions)!
