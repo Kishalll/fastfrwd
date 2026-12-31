@@ -54,8 +54,8 @@ test('a friend can use the app, but not touch the key, and other websites cannot
   const friend = { Host: TUNNEL, ...login('right-one') };
   assert.equal((await shared('/api/sessions', { ...friend, Origin: `https://${TUNNEL}` }, 'POST')).statusCode, 200);
   assert.equal((await shared('/api/sessions', { ...friend, Origin: 'https://evil.example' }, 'POST')).statusCode, 403);
-  for (const path of ['/api/config/api-key', '/API/config/api-key/', '/api//config/api-key', '/api/config/api%2Dkey', '/mcp/secret']) {
+  for (const path of ['/api/keys/openai', '/API/keys/openai/', '/api//keys/openai', '/api/k%65ys/openai', '/mcp/secret']) {
     for (const method of ['POST', 'DELETE']) assert.equal((await shared(path, friend, method)).statusCode, 403, path);
   }
-  assert.equal((await shared('/api/config/api-key', { Host: 'localhost:3001' }, 'DELETE')).statusCode, 200);
+  assert.equal((await shared('/api/keys/openai', { Host: 'localhost:3001' }, 'DELETE')).statusCode, 200);
 });

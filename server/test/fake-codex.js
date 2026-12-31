@@ -14,7 +14,7 @@ if (question.includes('limit')) {
 }
 if (question.includes('hang')) await new Promise((resolve) => { setTimeout(resolve, 60000); });
 if (question.includes('key')) {
-  say(`key ${process.env.NVIDIA_API_KEY || 'hidden'}`);
+  say(`key ${process.env.NVIDIA_API_KEY || process.env.FASTFRWD_OPENAI_KEY || 'hidden'}`);
 } else if (question.includes('dig')) {
   const url = JSON.parse(args.find((a) => a.startsWith('mcp_servers.fastfrwd.url=')).split('=')[1]);
   const res = await fetch(url, {

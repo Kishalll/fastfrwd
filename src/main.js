@@ -6,6 +6,7 @@ import { pathTo, readPath } from './paths.js';
 import { COMMANDS, parseCommand } from './commands.js';
 import { createCommandMenu } from './commandMenu.js';
 import { createChatMarks } from './chatMarks.js';
+import { createKeySettings, modelLabel } from './keySettings.js';
 import { renderQuiz } from './quiz.js';
 import { drawDiagram, toPicture } from './diagram.js';
 
@@ -22,7 +23,6 @@ function renderMarkdown(text) {
 
 // ===== STATE =====
 const state = {
-  apiKey: '',
   session: null, // the open one: { id, name, ... }
   isDraft: false, // the New session page decides which session is open, none before its first source
   creating: null,
@@ -45,8 +45,8 @@ const state = {
     resolve: null,
     lastFocused: null,
   },
+  providers: [], // AIs that answer with a key
   agents: [], // AI tools on this computer
-  nvidiaModel: '',
 };
 let sourceSyncTimer = null;
 
@@ -104,10 +104,6 @@ const els = {
   aiList: $('#ai-list'),
   historyList: $('#history-list'),
   settingsStatus: $('#settings-status'),
-  settingsKeyStatus: $('#settings-key-status'),
-  settingsApiKeyInput: $('#settings-api-key-input'),
-  settingsSaveKey: $('#settings-save-key'),
-  settingsDeleteKey: $('#settings-delete-key'),
   settingsClearSources: $('#settings-clear-sources'),
   proof: $('#proof'),
   proofSource: $('#proof-source'),
@@ -216,18 +212,12 @@ async function foldAway(row) {
 // ===== INIT =====
 async function init() {
   setupEventListeners();
-  await loadEngines();
-
-  let problem = 'Could not reach the FastFrwd server. Start it, then reload this page.';
-  try {
-    const config = await (await fetch('/api/config')).json();
-    if (config.hasKey && config.isValid) state.apiKey = '__env__'; // marker: key is on the server
-    problem = config.hasKey && !config.isValid ? 'The saved NVIDIA key does not work. Paste a new one.' : '';
-  } catch (e) { /* server not ready yet */ }
-
-  syncApiKeyDependentUI();
+  const isReached = await loadEngines();
   await showView();
-  if (problem) showApiKeyPrompt(problem);
+  if (!isReached) {
+    await go('settings');
+    setStatus(els.settingsStatus, 'Could not reach the FastFrwd server. Start it, then reload this page.', 'error');
+  }
 }
 
 // ===== PAGES =====
@@ -303,7 +293,6 @@ function putView(name) {
 
   if (name === 'chat') scrollToBottom();
   if (name === 'settings') {
-    refreshSettingsKeyStatus();
     loadHistory();
   }
   if (name === 'settings') loadSessions();
@@ -703,34 +692,49 @@ async function finishDelete() {
   }
 }
 
-// AI tools on this computer that can answer instead of NVIDIA
+// Everything that can answer: the AIs with a key, and the AI tools on this computer
 async function loadEngines() {
+  let isReached = true;
   try {
-    ({ agents: state.agents, nvidiaModel: state.nvidiaModel } = await (await fetch('/api/engines')).json());
-  } catch (e) { /* NVIDIA still works */ }
+    ({ providers: state.providers, agents: state.agents } = await api('GET', '/api/engines'));
+  } catch {
+    isReached = false;
+  }
 
-  els.engine.replaceChildren(new Option('NVIDIA', ''), ...state.agents.map(({ id, name }) => new Option(name, id)));
-  // Before the redesign the model was saved along with it, as "codex:gpt-6-luna"
-  const saved = (localStorage.getItem('engine') || '').split(':')[0];
-  els.engine.value = state.agents.some(({ id }) => id === saved) ? saved : '';
+  const ready = readyAis();
+  els.engine.replaceChildren(...(ready.length > 0 ? ready.map(({ id, name }) => new Option(name, id)) : [new Option('No AI yet', '')]));
+  // Before the redesign the model was saved along with it, as "codex:gpt-6-luna", and NVIDIA was empty
+  const saved = (localStorage.getItem('engine') || 'nvidia').split(':')[0];
+  els.engine.value = ready.some(({ id }) => id === saved) ? saved : ready[0]?.id || '';
   showPicked(els.engine);
+  els.keyMissing.hidden = ready.length > 0;
+  keySettings.draw();
+  renderAiList();
+  return isReached;
 }
 
+const readyAis = () => [...state.providers.filter(({ hasKey }) => hasKey), ...state.agents];
+
+// The list of models can be missing for a moment, the choice stays then
 function pickedModel({ id, models }) {
-  const saved = localStorage.getItem(`model_${id}`);
-  return models.includes(saved) ? saved : models[0];
+  const saved = localStorage.getItem(`model_${id}`) || '';
+  return models.length === 0 || models.includes(saved) ? saved : models[0];
 }
 
-// The model without its maker and size, "nvidia/nemotron-3-ultra-550b-a55b" is too long to read
+function pickModel({ id }, model) {
+  localStorage.setItem(`model_${id}`, model);
+}
+
+// Short, "nvidia/nemotron-3-ultra-550b-a55b" is "nemotron-3-ultra"
 function modelName(id) {
-  const agent = state.agents.find((a) => a.id === id);
-  return agent ? pickedModel(agent).replace(/^opencode\//, '') : state.nvidiaModel.replace(/^.*\/|-\d+b(-.*)?$/g, '');
+  const ai = readyAis().find((one) => one.id === id);
+  return ai ? modelLabel(pickedModel(ai)).replace(/-\d+b(-.*)?$/, '') : '';
 }
 
-// "codex:gpt-6-luna" for an AI tool, empty for NVIDIA
+// "codex:gpt-6-luna"
 function pickedEngine() {
-  const agent = state.agents.find(({ id }) => id === els.engine.value);
-  return agent ? `${agent.id}:${pickedModel(agent)}` : '';
+  const ai = readyAis().find(({ id }) => id === els.engine.value);
+  return ai ? `${ai.id}:${pickedModel(ai)}` : '';
 }
 
 function renderAiList() {
@@ -742,17 +746,16 @@ function renderAiList() {
     return li;
   };
   els.aiList.replaceChildren(
-    row('NVIDIA', hasApiKey() ? 'Connected. The fastest.' : 'Needs a key, see NVIDIA key.'),
     ...state.agents.map((agent) => {
       const li = row(agent.name, AI_NOTES[agent.id] || '');
       const box = document.createElement('div');
       box.className = 'ai-model';
-      box.innerHTML = `<label id="model-${agent.id}-label" for="model-${agent.id}-menu">Model</label><select id="model-${agent.id}" hidden></select>`;
-      box.firstElementChild.setAttribute('aria-label', `Model for ${agent.name}`);
+      box.innerHTML = `<label id="model-${agent.id}-label" for="model-${agent.id}-menu" hidden></label><select id="model-${agent.id}" hidden></select>`;
+      box.firstElementChild.textContent = `Model for ${agent.name}`;
       const select = box.lastElementChild;
       select.append(...agent.models.map((model) => new Option(model.replace(/^opencode\//, ''), model)));
       select.value = pickedModel(agent);
-      select.addEventListener('change', () => localStorage.setItem(`model_${agent.id}`, select.value));
+      select.addEventListener('change', () => pickModel(agent, select.value));
       li.append(box);
       return li;
     }),
@@ -763,13 +766,6 @@ function renderAiList() {
 async function refreshKnowledgeAndSnapshots(showResumePrompt) {
   await Promise.all([loadSources(), loadPendingSnapshots()]);
   if (showResumePrompt) maybeShowResumeModal();
-}
-
-// Asks for a key where it can be pasted
-async function showApiKeyPrompt(message) {
-  await go('settings');
-  setStatus(els.settingsStatus, message, 'error');
-  els.settingsApiKeyInput.focus();
 }
 
 function showResumeModal(title) {
@@ -1015,15 +1011,11 @@ async function deferHeldJobs() {
   if (state.playlistSnapshot?.canResume) {
     requests.push(fetch(sessionUrl('/playlist/defer'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: state.apiKey }),
     }));
   }
   if (state.uploadSnapshot?.canResume) {
     requests.push(fetch(sessionUrl('/upload/defer'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: state.apiKey }),
     }));
   }
 
@@ -1046,9 +1038,10 @@ function setupEventListeners() {
   }
 
   // Keys
-  els.settingsSaveKey.addEventListener('click', saveSettingsApiKey);
-  els.settingsApiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSettingsApiKey(); });
-  els.settingsDeleteKey.addEventListener('click', deleteSettingsApiKey);
+  keySettings = createKeySettings({
+    list: $('#key-list'), form: $('#key-form'), addButton: $('#key-add'),
+    providers: () => state.providers, pickedModel, pickModel, reload: loadEngines, addMenu, showPicked, confirm: showConfirmDialog,
+  });
   els.settingsClearSources.addEventListener('click', clearAllSourcesFromSettings);
 
   // Pop-ups
@@ -1106,13 +1099,10 @@ function setupEventListeners() {
   showSide(localStorage.getItem('side') !== 'closed');
   // On a phone the page scrolls, not the messages. Capture sees both.
   document.addEventListener('scroll', () => { pinFrame ||= requestAnimationFrame(shrinkQuestions); }, { capture: true, passive: true });
-  els.engine.addEventListener('change', () => {
-    localStorage.setItem('engine', els.engine.value);
-    syncApiKeyDependentUI();
-  });
+  els.engine.addEventListener('change', () => localStorage.setItem('engine', els.engine.value));
   els.sourceFilter.addEventListener('change', renderSideSources);
   addMenu(els.sourceFilter);
-  addMenu(els.engine, { note: modelName, footer: 'Models of the other AIs can be changed in <a href="/settings">Settings</a>.' });
+  addMenu(els.engine, { note: modelName, footer: 'The models can be changed in <a href="/settings">Settings</a>.' });
   addMenu(els.mode, { note: (mode) => MODE_NOTES[mode] });
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handlePromptClick);
@@ -1140,16 +1130,6 @@ function handlePromptClick(event) {
   els.chatInput.value = prompt;
   autoResizeTextarea();
   els.chatInput.focus();
-}
-
-// ===== API KEY =====
-function hasApiKey() {
-  return Boolean(state.apiKey);
-}
-
-function syncApiKeyDependentUI() {
-  els.keyMissing.hidden = hasApiKey() || Boolean(els.engine.value);
-  renderAiList();
 }
 
 // ===== VIDEO HISTORY =====
@@ -1196,122 +1176,13 @@ async function loadHistory() {
   }));
 }
 
-async function refreshSettingsKeyStatus() {
-  let config = {};
-  let text = 'Could not check the key right now.';
-  try {
-    config = await (await fetch('/api/config')).json();
-    if (!config.hasKey) text = 'No key saved yet. Get a free one at build.nvidia.com.';
-    else if (!config.isValid) text = 'The saved key does not work.';
-    else text = config.reason || `Saved, ends in ${config.keyPreview.slice(-4)}. It stays on this computer.`;
-  } catch (e) { /* server not ready yet */ }
-  els.settingsKeyStatus.textContent = text;
-  els.settingsDeleteKey.disabled = !config.hasKey;
-}
+// ===== KEYS =====
+let keySettings;
 
-async function saveApiKeyToServer(key) {
-  const response = await fetch('/api/config/api-key', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ apiKey: key }),
-  });
-  const raw = await response.text();
-  let data = {};
-  try {
-    data = raw ? JSON.parse(raw) : {};
-  } catch {
-    throw new Error(raw || `API request failed (${response.status})`);
-  }
-
-  if (!response.ok || data.error) {
-    throw new Error(data.error || 'Could not save the key');
-  }
-
-  return data;
-}
-
-async function removeApiKeyFromServer() {
-  const response = await fetch('/api/config/api-key', {
-    method: 'DELETE',
-  });
-  const raw = await response.text();
-  let data = {};
-  try {
-    data = raw ? JSON.parse(raw) : {};
-  } catch {
-    throw new Error(raw || `API request failed (${response.status})`);
-  }
-
-  if (!response.ok || data.error) {
-    throw new Error(data.error || 'Could not delete the key');
-  }
-
-  return data;
-}
-
-async function saveSettingsApiKey() {
-  const key = els.settingsApiKeyInput?.value.trim() || '';
-  if (!key) {
-    setStatus(els.settingsStatus, 'Paste your NVIDIA key first.', 'error');
-    return;
-  }
-
-  els.settingsSaveKey.disabled = true;
-  setStatus(els.settingsStatus, 'Checking the key...');
-
-  try {
-    await saveApiKeyToServer(key);
-    state.apiKey = '__env__';
-    syncApiKeyDependentUI();
-    els.settingsApiKeyInput.value = '';
-    setStatus(els.settingsStatus, 'The new key works and is saved.', 'success');
-    await refreshSettingsKeyStatus();
-    await refreshKnowledgeAndSnapshots(false);
-  } catch (err) {
-    setStatus(els.settingsStatus, err.message, 'error');
-  } finally {
-    els.settingsSaveKey.disabled = false;
-  }
-}
-
-async function deleteSettingsApiKey() {
-  const confirmed = await showConfirmDialog({
-    title: 'Delete your NVIDIA key?',
-    message: 'NVIDIA cannot answer until you add a key again. Your chats and sources stay.',
-    confirmText: 'Delete key',
-  });
-  if (!confirmed) return;
-
-  els.settingsDeleteKey.disabled = true;
-  setStatus(els.settingsStatus, 'Deleting the key...');
-
-  try {
-    await removeApiKeyFromServer();
-    state.apiKey = '';
-    syncApiKeyDependentUI();
-    setStatus(els.settingsStatus, 'The key is deleted.', 'success');
-    await refreshSettingsKeyStatus();
-  } catch (err) {
-    setStatus(els.settingsStatus, err.message, 'error');
-    await refreshSettingsKeyStatus();
-  }
-}
-
-function requireApiKey() {
-  if (hasApiKey()) return true;
-  showApiKeyPrompt('NVIDIA needs a key before it can answer. Paste one here, or pick another AI under "Answer with".');
-  return false;
-}
-
-// Rate limits and other errors must not ask for a new key
-function isApiKeyIssue(message) {
-  return /API error \((401|403)\)|API key is required/i.test(String(message || ''));
-}
-
-function handleApiKeyFailure() {
-  state.apiKey = '';
-  syncApiKeyDependentUI();
-  showApiKeyPrompt('NVIDIA did not accept the saved key. Paste a new one.');
+// An AI refused the key it was asked with
+async function showBadKey(id) {
+  await go('settings');
+  keySettings.show(id, { outcome: 'invalid' });
 }
 
 // ===== PLAYLIST LOADING =====
@@ -1351,14 +1222,13 @@ async function loadPlaylist() {
   setStatus(els.playlistStatus, 'Looking up the link...');
   const isLoaded = await streamPlaylistRequest('/playlist/load', {
     url: whole === true ? `https://www.youtube.com/playlist?list=${playlistId}` : `https://www.youtube.com/watch?v=${videoId}`,
-    apiKey: state.apiKey,
   });
   await dropEmptyDraft();
   if (isLoaded && state.session && field.value.trim() === url) field.value = ''; // ready for the next one
 }
 
 async function resumePlaylist() {
-  return streamPlaylistRequest('/playlist/resume', { apiKey: state.apiKey });
+  return streamPlaylistRequest('/playlist/resume');
 }
 
 async function resumeFiles() {
@@ -1367,8 +1237,6 @@ async function resumeFiles() {
     setStatus(els.uploadStatus, 'Resuming paused file processing...');
     const response = await fetch(sessionUrl('/upload/resume'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: state.apiKey }),
     });
 
     const data = await response.json();
@@ -1387,7 +1255,6 @@ async function resumeFiles() {
   } catch (err) {
     if (state.session !== session) return;
     setStatus(els.uploadStatus, `Could not resume files: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   }
 }
 
@@ -1479,8 +1346,6 @@ async function cancelPlaylistProcessing() {
     setStatus(els.playlistStatus, 'Pausing...');
     const response = await fetch(sessionUrl('/playlist/defer'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: state.apiKey }),
     });
 
     const text = await response.text();
@@ -1511,7 +1376,6 @@ async function cancelPlaylistProcessing() {
     await loadSources();
   } catch (err) {
     setStatus(els.playlistStatus, `Could not pause: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
     state.cancelPlaylistInFlight = false;
     updatePlaylistControls();
@@ -1590,9 +1454,6 @@ async function streamPlaylistRequest(endpoint, payload) {
   } catch (err) {
     if (err?.name !== 'AbortError' && state.session === session) {
       setStatus(els.playlistStatus, `Could not load this link: ${err.message}`, 'error');
-      if (isApiKeyIssue(err.message)) {
-        handleApiKeyFailure();
-      }
     }
   }
 
@@ -1762,7 +1623,6 @@ async function uploadFiles(selected) {
   setStatus(els.uploadStatus, `Loading ${files.length === 1 ? files[0].name : `${files.length} files`}...`);
 
   const formData = new FormData();
-  formData.append('apiKey', state.apiKey);
   replace.forEach(name => formData.append('replace', name));
   files.forEach(f => formData.append('files', f));
 
@@ -1776,9 +1636,6 @@ async function uploadFiles(selected) {
     if (state.session !== session) return;
 
     if (data.error) {
-      if (isApiKeyIssue(data.error)) {
-        handleApiKeyFailure();
-      }
       setStatus(els.uploadStatus, `Could not load the files: ${data.error}`, 'error');
       // Mark all pending files as failed
       files.forEach(f => {
@@ -1802,9 +1659,6 @@ async function uploadFiles(selected) {
     await refreshKnowledgeAndSnapshots(false);
   } catch (err) {
     if (state.session !== session) return;
-    if (isApiKeyIssue(err.message)) {
-      handleApiKeyFailure();
-    }
     files.forEach(f => addFileItem(f.name, 'failed', { message: err.message }));
     setStatus(els.uploadStatus, `Could not upload files: ${err.message}`, 'error');
   } finally {
@@ -1866,7 +1720,17 @@ function fileKind(filename) {
 async function sendMessage() {
   const message = els.chatInput.value.trim();
   if (!message || state.isStreaming) return;
-  if (!els.engine.value && parseCommand(message)?.name !== 'find' && !requireApiKey()) return; // finding needs no AI
+  const needsAi = parseCommand(message)?.name !== 'find';
+  if (needsAi && !els.engine.value) {
+    await go('settings');
+    keySettings.open();
+    return;
+  }
+  if (needsAi && pickedEngine().endsWith(':')) { // its models could not be loaded, a test says why
+    await go('settings');
+    keySettings.test(els.engine.value);
+    return;
+  }
 
   state.isStreaming = true;
   lockChats(true);
@@ -1874,6 +1738,7 @@ async function sendMessage() {
   els.chatInput.value = '';
   els.chatInput.style.height = 'auto';
 
+  const askedAi = els.engine.value;
   // With its first question a chat gets its own address
   const wasNew = state.isNewChat;
   const setNew = (isNew) => {
@@ -1916,9 +1781,8 @@ async function sendMessage() {
       body: JSON.stringify({
         message,
         chatId: state.chatId,
-        apiKey: state.apiKey,
         sourceId: els.sourceFilter.value,
-        engine: pickedEngine(),
+        engine: needsAi ? pickedEngine() : '',
         mode: els.mode.value,
       }),
     });
@@ -1931,12 +1795,13 @@ async function sendMessage() {
     let extra;
     let problem = '';
     let isHint = false;
+    let outcome;
     let frame = 0;
     let pieces = 0;
     for await (const { event, data } of readEvents(response.body)) {
       if (event === 'sources') sources = data;
       if (event === 'extra') extra = data;
-      if (event === 'error') ({ message: problem, isHint = false } = data);
+      if (event === 'error') ({ message: problem, isHint = false, outcome } = data);
       if (event === 'status') showStep(data.text);
       if (event !== 'token') continue;
       answer += data.token;
@@ -1948,7 +1813,7 @@ async function sendMessage() {
     }
     cancelAnimationFrame(frame);
 
-    if (!answer) throw Object.assign(new Error(problem || 'no answer came back'), { isHint });
+    if (!answer) throw Object.assign(new Error(problem || 'no answer came back'), { isHint, outcome });
     const finish = () => {
       renderAnswer(entry, answer, sources, extra);
       entry.querySelectorAll('.margin > *').forEach((proof, i) => arrive(proof, '10px 0', 160 + inTurn(i, 40)));
@@ -1966,7 +1831,7 @@ async function sendMessage() {
   } catch (err) {
     if (wasNew) setNew(true); // nothing was saved
     showProblem(entry, err.message, err.isHint);
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
+    if (err.outcome === 'invalid') showBadKey(askedAi);
   }
 
   state.isStreaming = false;
@@ -2083,9 +1948,7 @@ function showProblem(entry, message, isHint) {
   if (isHint) { // nothing went wrong
     entry.querySelector('.text').classList.remove('problem');
     entry.querySelector('.text').textContent = message;
-  } else entry.querySelector('.text').textContent = message.includes('(429)')
-    ? 'NVIDIA is busy. Wait a minute, or choose another AI under "Answer with".'
-    : `That did not work: ${message.replace(/[.\s]+$/, '')}. Try again, or choose another AI under "Answer with".`;
+  } else entry.querySelector('.text').textContent = `That did not work: ${message.replace(/[.\s]+$/, '')}. Try again, or choose another AI under "Answer with".`;
   scrollToBottom();
 }
 
@@ -2459,7 +2322,7 @@ async function reloadChatCards() {
 async function clearAllSourcesFromSettings() {
   const confirmed = await showConfirmDialog({
     title: 'Remove all sources?',
-    message: 'Every session loses its videos and files. Your chats and your key stay.',
+    message: 'Every session loses its videos and files. Your chats and your keys stay.',
     confirmText: 'Remove all sources',
   });
   if (!confirmed) return;
@@ -2851,8 +2714,6 @@ async function retryPlaylistVideo(videoId, button) {
     setStatus(els.playlistStatus, 'Loading this video...');
     const response = await fetch(sessionUrl(`/playlist/retry/${encodeURIComponent(videoId)}`), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: state.apiKey }),
     });
 
     const data = await response.json();
@@ -2879,7 +2740,6 @@ async function retryPlaylistVideo(videoId, button) {
   } catch (err) {
     if (state.session !== session) return;
     setStatus(els.playlistStatus, `Could not load this video: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
     button.disabled = false;
   }
@@ -2892,8 +2752,6 @@ async function retryUploadedFile(itemId, button) {
     setStatus(els.uploadStatus, 'Loading this file...');
     const response = await fetch(sessionUrl(`/upload/retry/${encodeURIComponent(itemId)}`), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: state.apiKey }),
     });
 
     const data = await response.json();
@@ -2920,7 +2778,6 @@ async function retryUploadedFile(itemId, button) {
   } catch (err) {
     if (state.session !== session) return;
     setStatus(els.uploadStatus, `Could not load this file: ${err.message}`, 'error');
-    if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   } finally {
     button.disabled = false;
   }

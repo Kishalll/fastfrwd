@@ -3,7 +3,7 @@
  * all of what is picked, not only the few passages that match.
  */
 
-import { chatStream } from './nvidia.js';
+import { chatStream } from './providers.js';
 import { askAgent } from './agents.js';
 import { describePassage, findPassages } from './ragEngine.js';
 import { find, hint, minuteOf } from './find.js';
@@ -139,7 +139,7 @@ const COMMANDS = { summarize, quiz, diagram };
  * Run a command. Returns the same as processMessage: a stream of text, and the passages its [S2] tags stand for.
  * extra gets filled along the way with what the page needs besides the text, like the questions of a quiz.
  */
-export async function runCommand({ name, topic }, { apiKey, agent, sourceIds, sourceId, history = [], onStatus = () => {} }) {
+export async function runCommand({ name, topic }, { provider, agent, sourceIds, sourceId, history = [], onStatus = () => {} }) {
   const searchIn = sourceId ? [sourceId] : sourceIds;
   if (searchIn.length === 0) throw hint(`Add a video or file first, then use /${name}.`);
 
@@ -164,7 +164,7 @@ export async function runCommand({ name, topic }, { apiKey, agent, sourceIds, so
       { role: 'system', content: `THE STUDENT'S SOURCES:\n${names}\n\nPASSAGES from them:\n\n${context}` },
       { role: 'user', content: request },
     ];
-    yield* agent ? askAgent(agent, messages, { passages, sourceIds: searchIn }) : await chatStream(messages, apiKey);
+    yield* agent ? askAgent(agent, messages, { passages, sourceIds: searchIn }) : await chatStream(messages, provider);
   };
   const extra = {};
   return { stream: COMMANDS[name]({ typed: topic ? `The student typed: /${name} ${topic}\n\n${CHECK_FIRST}` : `The student typed: /${name}`, passages, isWhole, ask, describe: (p, i) => describePassage(p, i + 1), minuteOf, onStatus, history, last: last?.diagram, simplify, extra }), passages, extra, timings: {} };

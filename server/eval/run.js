@@ -21,6 +21,7 @@ const { chunkText } = await import('../services/chunker.js');
 const { embedChunks } = await import('../services/indexer.js');
 const { default: store } = await import('../services/vectorStore.js');
 const { findPassages, toSearchQuestion } = await import('../services/ragEngine.js');
+const { parseProvider } = await import('../services/providers.js');
 const { addExchange, getConversation } = await import('../services/chats.js');
 const { default: sessionRoutes } = await import('../routes/sessions.js');
 const { createSession, addSourceTo } = await import('../services/sessions.js');
@@ -28,7 +29,6 @@ const { createSession, addSourceTo } = await import('../services/sessions.js');
 const args = process.argv.slice(2);
 const searchOnly = args.includes('--search-only');
 const [name = 'latest', compareWith] = args.filter((a) => !a.startsWith('--'));
-const apiKey = process.env.NVIDIA_API_KEY;
 const resultPath = (run) => join(here, 'results', `${run}.json`);
 const readJson = (path) => JSON.parse(fs.readFileSync(path, 'utf-8'));
 const questionsPath = join(here, 'questions.json');
@@ -70,14 +70,14 @@ async function ask(chatId, message, retries = 3) {
   const res = await fetch(chatUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatId, message, apiKey }),
+    body: JSON.stringify({ chatId, message }),
     signal: AbortSignal.timeout(60000),
   });
   const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, type, data]) => [type, JSON.parse(data)]);
   const last = (type) => events.findLast(([t]) => t === type)?.[1];
   if (last('error')) {
     // A full run can hit NVIDIA's rate limit, one slow answer beats starting over
-    if (retries === 0 || !last('error').message.includes('(429)')) throw new Error(last('error').message);
+    if (retries === 0 || !last('error').outcome === 'limit') throw new Error(last('error').message);
     await new Promise((resolve) => { setTimeout(resolve, 20000); });
     return ask(chatId, message, retries - 1);
   }
@@ -94,7 +94,7 @@ async function saveRewrites() {
     const first = questions.find((x) => x.id === q.after);
     const chatId = `rewrite-${q.id}`;
     await ask(chatId, first.question);
-    q.searchAs = await toSearchQuestion(getConversation(chatId).messages, q.question, apiKey);
+    q.searchAs = await toSearchQuestion(getConversation(chatId).messages, q.question, parseProvider(''));
     fs.writeFileSync(questionsPath, `${JSON.stringify(questions, null, 2)}\n`);
   }
 }

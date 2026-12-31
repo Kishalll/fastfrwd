@@ -3,7 +3,7 @@
  * Handles the full pipeline: rewrite → search → rerank → augment → stream
  */
 
-import { chatStream, chatComplete } from './nvidia.js';
+import { chatStream, chatComplete } from './providers.js';
 import { askAgent } from './agents.js';
 import { embedQuery, rerank } from './localModels.js';
 import { bm25Search, mergeRankings, specialTerms } from './search.js';
@@ -84,13 +84,13 @@ function isStillVague(rewritten, original) {
 /**
  * Turn a follow-up like "explain that again" into a question that can be searched
  */
-export async function toSearchQuestion(history, userMessage, apiKey) {
+export async function toSearchQuestion(history, userMessage, provider) {
   if (history.length === 0) return userMessage;
 
   // Enough to find the topic when the model cannot help
   const lastQuestion = history.findLast(m => m.role === 'user').content;
   const both = `${lastQuestion} ${userMessage}`;
-  if (!apiKey) return both;
+  if (!provider) return both;
 
   const chat = history.slice(-4).map(m => `${m.role}: ${m.content.slice(0, 1000)}`).join('\n\n');
   try {
@@ -103,7 +103,7 @@ Example: after a chat about photosynthesis, "why does it need that?" becomes "Wh
 If the message starts a new topic, repeat it unchanged. Do not answer it. Reply with the question only.`,
       },
       { role: 'user', content: `Chat:\n${chat}\n\nLast message: ${userMessage}` },
-    ], apiKey);
+    ], provider);
     if (!rewritten?.trim() || isStillVague(rewritten, userMessage)) return both;
     return rewritten.trim();
   } catch (err) {
@@ -177,7 +177,7 @@ const sourceLabel = (type, name) => `${type === 'video' ? 'Video' : 'File'} "${n
  * and a mode from MODES to change its style.
  * Returns a readable stream of the AI response
  */
-export async function processMessage(chatId, userMessage, { apiKey, sourceIds, sourceId, agent, mode } = {}) {
+export async function processMessage(chatId, userMessage, { provider, sourceIds, sourceId, agent, mode } = {}) {
   const conversation = getConversation(chatId);
   const library = vectorStore.getSources().filter((s) => !sourceIds || sourceIds.includes(s.id));
   const searchIn = sourceId ? [sourceId] : sourceIds;
@@ -190,7 +190,7 @@ export async function processMessage(chatId, userMessage, { apiKey, sourceIds, s
   const asksForSourceList = /\b(source|sources|what can you access|available sources|knowledge base|what do you have)\b/i.test(userMessage);
 
   if (library.length > 0) {
-    const question = await toSearchQuestion(conversation.messages, userMessage, agent ? null : apiKey);
+    const question = await toSearchQuestion(conversation.messages, userMessage, agent ? null : provider);
     lap('rewrite');
     passages = await findPassages(question, lap, searchIn);
 
@@ -244,7 +244,7 @@ export async function processMessage(chatId, userMessage, { apiKey, sourceIds, s
   messages.push({ role: 'user', content: userMessage });
 
   // 3. Stream the response
-  const stream = agent ? askAgent(agent, messages, { passages, sourceIds: searchIn }) : await chatStream(messages, apiKey);
+  const stream = agent ? askAgent(agent, messages, { passages, sourceIds: searchIn }) : await chatStream(messages, provider);
 
   return {
     stream,

@@ -10,6 +10,7 @@ import { promisify } from 'util';
 import { join } from 'path';
 import fs from 'fs';
 import { DATA_DIR } from './dataDir.js';
+import { isSecret } from './providers.js';
 
 // Adding a tool: how to start it, how to list its models, which ones are allowed,
 // and settings that let it use nothing but the library search
@@ -166,7 +167,7 @@ function prepare(id) {
     fs.mkdirSync(join(configPath, '..'), { recursive: true });
     fs.writeFileSync(configPath, typeof agent.config === 'string' ? agent.config : JSON.stringify(agent.config, null, 2));
   }
-  const { NVIDIA_API_KEY, ...env } = process.env; // not theirs to use
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !isSecret(name))); // the keys are not theirs to use
   return { cwd: work, env: { ...env, ...agent.env?.(folder(id)) } };
 }
 

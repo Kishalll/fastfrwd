@@ -5,6 +5,8 @@ import express from 'express';
 import sessionRoutes from '../routes/sessions.js';
 import { createSession } from '../services/sessions.js';
 
+process.env.NVIDIA_API_KEY = 'test';
+
 const realFetch = globalThis.fetch;
 let server;
 let base;
@@ -31,6 +33,7 @@ before(async () => {
   };
   const app = express();
   app.use(express.json());
+  app.use((req, res, next) => { req.isGuest = 'x-guest' in req.headers; next(); }); // access.js does this for a friend
   app.use('/sessions', sessionRoutes);
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}/sessions/${createSession('Test').id}/chat`;
@@ -47,7 +50,7 @@ async function ask(chatId, message, extra = {}) {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatId, message, apiKey: 'test', ...extra }),
+    body: JSON.stringify({ chatId, message, ...extra }),
   });
   const body = await res.text();
   return [...body.matchAll(/event: token\ndata: (.*)/g)].map((m) => JSON.parse(m[1]).token).join('');
@@ -113,7 +116,7 @@ test('a finished reply reports how long each step took', async () => {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatId: 'timed', message: 'hi', apiKey: 'test' }),
+    body: JSON.stringify({ chatId: 'timed', message: 'hi' }),
   });
   const { timings } = JSON.parse((await res.text()).match(/event: done\ndata: (.*)/)[1]);
   assert.equal(typeof timings.firstWord, 'number');
@@ -124,7 +127,7 @@ test('asking about a source that is gone gives a clear error', async () => {
   const res = await realFetch(`${base}/message`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chatId: 'gone', message: 'hi', apiKey: 'test', sourceId: 'video_gone' }),
+    body: JSON.stringify({ chatId: 'gone', message: 'hi', sourceId: 'video_gone' }),
   });
   assert.equal(res.status, 404);
   assert.match((await res.json()).error, /no longer loaded/);
@@ -160,8 +163,26 @@ test('an unknown mode is refused', async () => {
     const res = await realFetch(`${base}/message`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chatId: 'odd', message: 'hi', apiKey: 'test', mode }),
+      body: JSON.stringify({ chatId: 'odd', message: 'hi', mode }),
     });
     assert.equal(res.status, 400);
   }
+});
+
+test('a provider without a key is not asked, and a friend cannot use a paid one', async () => {
+  const send = (engine, headers = {}) => realFetch(`${base}/message`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ chatId: 'pay', message: 'who pays?', engine }),
+  });
+  for (const [engine, words] of [['openai:gpt', /OpenAI needs a key first/], ['nobody:x', /not available/]]) {
+    const res = await send(engine);
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, words);
+  }
+  process.env.FASTFRWD_OPENROUTER_KEY = 'test';
+  const friend = { 'x-guest': '1' };
+  assert.equal((await send('openrouter:a/b', friend)).status, 403);
+  globalThis.fetch = async () => streamOf(sse('ok'));
+  assert.equal((await send('openrouter:a/b:free', friend)).status, 200);
+  assert.equal((await send('openrouter:a/b')).status, 200);
+  delete process.env.FASTFRWD_OPENROUTER_KEY;
 });

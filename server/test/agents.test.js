@@ -33,6 +33,7 @@ before(async () => {
   agents.claude.args = [fileURLToPath(new URL('./fake-claude.js', import.meta.url)), ...agents.claude.args];
   agents.claude.silenceMs = 700;
   process.env.NVIDIA_API_KEY = 'secret';
+  process.env.FASTFRWD_OPENAI_KEY = 'secret';
   globalThis.fetch = (url, options) => {
     assert.ok(!String(url).includes('nvidia.com'), 'NVIDIA must not be called');
     return realFetch(url, options);
@@ -155,7 +156,7 @@ test('Codex problems give an error and leave nothing running', async () => {
   assert.equal(runningAgents.size, 1); // only OpenCode, which stays ready
 });
 
-test('the NVIDIA key is not handed to other tools', async () => {
+test('no key is handed to other tools', async () => {
   assert.equal((await askCodex('tell me the key')).answer, 'key hidden');
 });
 

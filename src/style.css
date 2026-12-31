@@ -497,11 +497,39 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
 .settings-side .status-msg { padding: 12px 18px; border-radius: 3px; background: var(--paper); }
 .settings-side .status-area:empty { display: none; }
 .ai-list { list-style: none; padding: 0; }
-.ai-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.ai-list li > div:first-child { flex: 1 1 300px; }
+.ai-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ai-list li > div:first-child { flex: 1 1 230px; }
 .history-list:empty::after { content: 'Nothing here yet.'; color: var(--ink-soft); }
 .history-list a { font-weight: 700; overflow-wrap: anywhere; }
-.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
+.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.settings-side .history-list li { display: grid; gap: 0; padding: 10px 0; }
+.history-actions .text-btn { min-height: 28px; font-size: 16px; }
+@media (hover: hover) {
+  /* The buttons take the place of the small line, so nothing moves */
+  .history-list li > div { display: contents; }
+  .history-list a { grid-area: 1 / 1; justify-self: start; }
+  .history-list .small, .history-list .history-actions { grid-area: 2 / 1; min-height: 28px; transition: opacity var(--fast); }
+  .history-list .history-actions { display: flex; }
+  .history-list li:not(:hover, :focus-within) .history-actions, .history-list li:is(:hover, :focus-within) .small { opacity: 0; }
+}
+/* Keys */
+.key-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.key-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 18px; padding: 18px 20px 20px; border-radius: 3px; background: var(--tint); }
+.key-form label { display: block; }
+.key-form .menu-button { width: 100%; }
+.key-wide { grid-column: 1 / -1; }
+.key-save { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.key-save .small { flex: 1 1 260px; }
+.key-list:empty::after { content: 'No key yet. NVIDIA and Google Gemini have free ones.'; color: var(--ink-soft); }
+.key-actions { display: flex; gap: 20px; }
+.key-list .ai-model .menu-button { width: 230px; flex-basis: 230px; }
+.key-result { grid-column: 1 / -1; flex: 1 0 100%; display: flex; align-items: flex-start; gap: 9px; font-size: 16px; line-height: 24px; }
+.key-result:empty { display: none; }
+.key-result svg { flex: none; margin-top: 3px; }
+.key-result.good { color: #1d5a45; }
+.key-result.bad { color: var(--red); }
+.key-result.warn { color: #7a4d00; }
+.key-result.busy { color: var(--ink-soft); }
 .ai-model { display: flex; align-items: center; gap: 10px; max-width: 100%; }
 .ai-model label { font-weight: 400; }
 .ai-model .menu-button { flex: 0 1 280px; width: 280px; }

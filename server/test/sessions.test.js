@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import express from 'express';
 import { fake } from './fake-models.js';
 
+process.env.NVIDIA_API_KEY = 'test';
+
 const { default: sessionRoutes } = await import('../routes/sessions.js');
 
 const realFetch = globalThis.fetch;
@@ -45,7 +47,7 @@ const upload = async (id, ...files) => {
   return (await realFetch(`${base}/${id}/upload/files`, { method: 'POST', body: form })).json();
 };
 const ask = async (id, chatId, message, extra) => {
-  const res = await send('POST', `/${id}/chat/message`, { chatId, message, apiKey: 'test', ...extra });
+  const res = await send('POST', `/${id}/chat/message`, { chatId, message, ...extra });
   return { status: res.status, body: await res.text() };
 };
 

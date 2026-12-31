@@ -4,6 +4,7 @@
 
 import { Router } from 'express';
 import { parseEngine } from '../services/agents.js';
+import { isPaid, isReady, nameOf, parseProvider } from '../services/providers.js';
 import { processMessage, citedSources, MODES } from '../services/ragEngine.js';
 import { runCommand } from '../services/commands.js';
 import { parseCommand } from '../../src/commands.js';
@@ -20,21 +21,25 @@ const isInOtherSession = (chatId, session) => {
 /**
  * POST /api/sessions/:sessionId/chat/message
  * Send a message and receive a streaming response
- * Body: { message, chatId, apiKey, sourceId?, engine?, mode? }
+ * Body: { message, chatId, sourceId?, engine?, mode? }
  * A message like "/summarize max flow" runs that command.
- * engine is "opencode:some/model" for an AI tool on this computer, NVIDIA answers without it
+ * engine is "openrouter:some/model" for a provider, or "opencode:some/model" for an AI tool on this computer. NVIDIA answers without it.
  */
 router.post('/message', async (req, res) => {
   const { session } = req;
-  const { message, chatId, apiKey, sourceId, engine, mode } = req.body;
+  const { message, chatId, sourceId, engine, mode } = req.body;
   const agent = engine ? parseEngine(engine) : null;
+  const provider = agent ? null : parseProvider(engine);
   const command = parseCommand(String(message || ''));
 
   if (!message) return res.status(400).json({ error: 'Message is required' });
   if (!chatId) return res.status(400).json({ error: 'Chat ID is required' });
-  if (engine && !agent) return res.status(400).json({ error: 'Unknown AI tool' });
+  if (!agent && !provider) return res.status(400).json({ error: 'This AI is not available. Pick another one' });
   if (mode && !MODES.has(mode)) return res.status(400).json({ error: 'Unknown mode' });
-  if (!agent && !apiKey && command?.name !== 'find') return res.status(400).json({ error: 'NVIDIA API key is required' });
+  if (provider && command?.name !== 'find') {
+    if (!isReady(provider.id)) return res.status(400).json({ error: `${nameOf(provider.id)} needs a key first. Add it in Settings` });
+    if (req.isGuest && isPaid(provider)) return res.status(403).json({ error: 'This AI costs the owner money, so only they can use it' });
+  }
 
   if (isInOtherSession(chatId, session)) return res.status(404).json({ error: 'That chat belongs to another session' });
 
@@ -55,8 +60,8 @@ router.post('/message', async (req, res) => {
   try {
     const onStatus = (text) => res.write(`event: status\ndata: ${JSON.stringify({ text })}\n\n`);
     const { stream, passages, timings, extra = {} } = command
-      ? await runCommand(command, { apiKey, sourceIds, sourceId, agent, onStatus, history: getConversation(chatId).messages })
-      : await processMessage(chatId, message, { apiKey, sourceIds, sourceId, agent, mode });
+      ? await runCommand(command, { provider, sourceIds, sourceId, agent, onStatus, history: getConversation(chatId).messages })
+      : await processMessage(chatId, message, { provider, sourceIds, sourceId, agent, mode });
 
     let fullResponse = '';
     for await (const token of stream) {
@@ -82,7 +87,7 @@ router.post('/message', async (req, res) => {
     res.write(`event: done\ndata: ${JSON.stringify({ fullLength: fullResponse.length, timings })}\n\n`);
 
   } catch (err) {
-    res.write(`event: error\ndata: ${JSON.stringify({ message: err.message, isHint: err.isHint })}\n\n`);
+    res.write(`event: error\ndata: ${JSON.stringify({ message: err.message, isHint: err.isHint, outcome: err.outcome })}\n\n`);
   }
 
   res.end();

@@ -23,6 +23,8 @@ npm start
 
 Search runs on ur own computer. The first video or file u add downloads the search models once (about 60 MB).
 
+U can also use ur own key from Google Gemini, OpenRouter, Groq, OpenAI, Anthropic, DeepSeek, xAI, Mistral, Together AI, Fireworks, or any other AI that works like OpenAI (Ollama and LM Studio too). Add it in Settings and pick that AI in the "Answer with" menu. Keys stay in `.env` on ur computer. The paid ones bill u for every question.
+
 If u have [OpenCode](https://opencode.ai), [Codex](https://developers.openai.com/codex), [Claude Code](https://code.claude.com) or the [Antigravity CLI](https://antigravity.google) installed and logged in, u can pick them in the "Answer with" menu instead of NVIDIA. OpenCode only shows its free models, Codex uses ur ChatGPT plan, Claude Code ur Claude plan and Antigravity ur Google account, and each counts towards that plan's limits. Ur question and the matching parts of ur videos and files are sent to the model u pick. Some free models use that data to improve themselves.
 
 A session is one subject, with its own videos, files and chats. U can add a whole YouTube playlist or single videos. Every chat in it answers from those sources only. A playlist only loads while its session is open. Open another session and it pauses until u come back.
@@ -36,7 +38,7 @@ Each chat has a mode: Normal, Code, Maths or Theory. It only changes how answers
 **NOTE** - This is still under development . Feel free to Report bugs or Suggest a feature by Starting a [new discussion](https://github.com/Kishalll/fastfrwd/discussions)!
 
 ### Sharing with a friend
-`npm run share` starts FastFrwd with a new password and shows the [cloudflared](https://github.com/cloudflare/cloudflared) command that makes the link. Anyone with both can use and delete ur sessions and chats, and their questions count towards ur plans. They can't change ur API key. Stop it with Ctrl+C and the password is gone. Through the link an answer shows up when it is finished, not word by word.
+`npm run share` starts FastFrwd with a new password and shows the [cloudflared](https://github.com/cloudflare/cloudflared) command that makes the link. Anyone with both can use and delete ur sessions and chats, and their questions count towards ur plans. They can't change ur API keys, or use the ones that cost money. Stop it with Ctrl+C and the password is gone. Through the link an answer shows up when it is finished, not word by word.
 
 ### Dev Notes:
 `npm run dev` starts the server and a page on http://localhost:5173 that shows changes in the code right away. `npm start` packs the page once and only runs the server.

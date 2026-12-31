@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { parseCommand } from '../../src/commands.js';
 
+process.env.NVIDIA_API_KEY = 'test';
+
 const { default: sessionRoutes } = await import('../routes/sessions.js');
 const { momentOf } = await import('../services/find.js');
 
@@ -43,7 +45,7 @@ const newSession = async (files = {}) => {
 };
 const run = async (id, message, extra) => {
   const chatId = extra?.chatId || crypto.randomUUID();
-  const res = await post(`/${id}/chat/message`, { message, apiKey: 'test', ...extra, chatId });
+  const res = await post(`/${id}/chat/message`, { message, ...extra, chatId });
   const events = [...(await res.text()).matchAll(/event: (.*)\ndata: (.*)/g)].map(([, event, data]) => [event, JSON.parse(data)]);
   const of = (name) => events.filter(([event]) => event === name).map(([, data]) => data);
   const history = await (await realFetch(`${base}/${id}/chat/history?chatId=${chatId}`)).json();
@@ -116,7 +118,7 @@ test('/find lists every place a word is said, without any AI', async () => {
     'two.txt': 'Nothing here.',
     'three.txt': 'One <b>bottleneck</b> with *stars* [S9] too.',
   });
-  const { answer, sources, history } = await run(id, '/find bottleneck', { apiKey: '' });
+  const { answer, sources, history } = await run(id, '/find bottleneck', { engine: 'openai:none' });
   assert.deepEqual(sent, []);
   assert.match(answer, /said 3 times in 2 sources/);
   assert.match(answer, /\*\*bottleneck\*\* decides\. Later the \*\*BOTTLENECKS\*\* are gone/);

@@ -6,7 +6,7 @@ import os from 'node:os';
 
 // Runs the real server on a free port. cwd is the temp folder so the real .env is never loaded,
 // and PATH is empty so it does not find the AI tools on this computer.
-export async function startServer({ nodeArgs = [], env = {} } = {}) {
+export async function startServer({ nodeArgs = [], env = {}, args = [] } = {}) {
   const port = await new Promise((resolve) => {
     const probe = createServer().listen(0, '127.0.0.1', () => {
       const { port: free } = probe.address();
@@ -15,7 +15,7 @@ export async function startServer({ nodeArgs = [], env = {} } = {}) {
   });
   const server = spawn(
     process.execPath,
-    [...nodeArgs, fileURLToPath(new URL('../index.js', import.meta.url))],
+    [...nodeArgs, fileURLToPath(new URL('../index.js', import.meta.url)), ...args],
     { cwd: os.tmpdir(), env: { ...process.env, PATH: '', ...env, PORT: port } },
   );
   await new Promise((resolve, reject) => {

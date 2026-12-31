@@ -17,14 +17,13 @@ function hostOf(url) {
 
 const isLocal = (url) => ['localhost', '127.0.0.1', '[::1]'].includes(hostOf(url).hostname);
 
-// What a friend can open, everything else is only for this computer. The key is not in the list.
-const SHARED = [/^\/api\/(sessions|history|engines|config|health)(\/|$)/, /^\/(?!api|mcp)/];
-const NOT_SHARED = /api-key/i;
+// What a friend can open, everything else is only for this computer. The keys are not in the list.
+const SHARED = [/^\/api\/(sessions|history|engines|health)(\/|$)/i, /^\/(?!api|mcp)/i]; // Express ignores capitals too
 
 function isShared(path) {
   try {
     const plain = decodeURIComponent(path);
-    return SHARED.some((pattern) => pattern.test(plain)) && !NOT_SHARED.test(plain);
+    return SHARED.some((pattern) => pattern.test(plain));
   } catch {
     return false;
   }
@@ -55,6 +54,7 @@ export function guard(password) {
     }
     if (origin && hostOf(origin).host !== host) return res.status(403).json({ error: 'Requests from other sites are not allowed' });
     if (!isShared(req.path)) return res.status(403).json({ error: 'Only the owner can do this, on their own computer' });
+    req.isGuest = true;
     next();
   };
 }

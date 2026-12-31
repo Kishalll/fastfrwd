@@ -58,7 +58,7 @@
     </section>
     <div class="home-facts">
       <div><h2>What you can add</h2><p>YouTube playlists and videos with captions, and PDF, Word, TXT or MD files.</p></div>
-      <div><h2>Who answers</h2><p>NVIDIA with a free key, or OpenCode, Codex, Claude Code or Antigravity if you have them.</p></div>
+      <div><h2>Who answers</h2><p>NVIDIA or Gemini with a free key, your own key from OpenAI, Anthropic and others, or Claude Code, Codex, OpenCode or Antigravity if you have them.</p></div>
       <div><h2>Where it is saved</h2><p>Your videos, files and chats are saved on this computer.</p></div>
     </div>
   </main>
@@ -149,7 +149,7 @@
           <div class="margin"></div>
           <div>
             <h1 class="hand">Ask your first question</h1>
-            <p id="key-missing">NVIDIA needs a free key before it can answer. Add it in <a href="/settings">Settings</a>, or pick another AI under "Answer with".</p>
+            <p id="key-missing">No AI can answer yet. Add a key in <a href="/settings">Settings</a>, for example a free one from NVIDIA.</p>
             <p>Or start with one of these. They use the sources of this session.</p>
             <div id="starters" class="starters">
               <div class="starter-commands"></div>
@@ -180,7 +180,7 @@
               </div>
               <div>
                 <label id="engine-label" for="engine-menu">Answer with</label>
-                <select id="engine" hidden><option value="">NVIDIA</option></select>
+                <select id="engine" hidden></select>
               </div>
               <div>
                 <label id="mode-label" for="mode-menu">Mode</label>
@@ -254,31 +254,46 @@
     <div class="settings-main">
       <section class="slip" aria-labelledby="settings-title">
         <h1 id="settings-title">Settings</h1>
-        <h2>AIs you can use</h2>
-        <p>These were found on your computer. Installed a new one? Restart FastFrwd to see it here.</p>
+        <div class="key-head">
+          <h2>AIs with your own key</h2>
+          <button type="button" id="key-add" class="btn" aria-expanded="false" aria-controls="key-form">Add a key</button>
+        </div>
+        <form id="key-form" class="key-form" aria-label="Add a key" autocomplete="off" hidden>
+          <div>
+            <label id="key-provider-label" for="key-provider-menu">Provider</label>
+            <select id="key-provider" hidden></select>
+          </div>
+          <div>
+            <label for="key-input">Your key</label>
+            <input type="password" id="key-input" class="field" autocomplete="off" spellcheck="false" />
+          </div>
+          <div id="key-url-row" class="key-wide" hidden>
+            <label for="key-url">Address</label>
+            <input type="url" id="key-url" class="field" placeholder="https://.../v1" autocomplete="off" />
+          </div>
+          <div class="key-wide key-save">
+            <button type="submit" class="btn btn-primary">Save key</button>
+            <button type="button" id="key-remove" class="btn" hidden>Remove key</button>
+            <p class="small"><span id="key-note"></span> <a id="key-page" target="_blank" rel="noopener">Get a key</a></p>
+          </div>
+          <p class="key-result" role="status"></p>
+        </form>
+        <ul id="key-list" class="ai-list key-list"></ul>
+        <h2>AIs on this computer</h2>
+        <p class="small">Found when FastFrwd started. They use your own login, no key needed. Installed a new one? Restart FastFrwd.</p>
         <ul id="ai-list" class="ai-list"></ul>
-      </section>
-      <section class="slip" aria-labelledby="history-title">
-        <h2 id="history-title">Video history</h2>
-        <p>The YouTube playlists and videos you added. They stay here when you delete their session.</p>
-        <ul id="history-list" class="ai-list history-list"></ul>
       </section>
     </div>
     <div class="settings-side">
       <div id="settings-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
-      <section class="slip" aria-labelledby="key-title">
-        <h2 id="key-title">NVIDIA key</h2>
-        <p id="settings-key-status">Checking...</p>
-        <label for="settings-api-key-input">Change the key</label>
-        <input type="password" id="settings-api-key-input" class="field" placeholder="nvapi-..." autocomplete="off" />
-        <div class="field-row">
-          <button type="button" id="settings-save-key" class="btn btn-primary">Save key</button>
-          <button type="button" id="settings-delete-key" class="btn">Delete key</button>
-        </div>
+      <section class="slip" aria-labelledby="history-title">
+        <h2 id="history-title">Video history</h2>
+        <p class="small">The YouTube playlists and videos you added. They stay here when you delete their session.</p>
+        <ul id="history-list" class="ai-list history-list"></ul>
       </section>
       <section class="slip" aria-labelledby="clear-title">
         <h2 id="clear-title">Remove all sources</h2>
-        <p id="clear-text">Removes the videos and files of all your sessions. Your chats and your key stay.</p>
+        <p id="clear-text">Removes the videos and files of all your sessions. Your chats and your keys stay.</p>
         <button type="button" id="settings-clear-sources" class="btn btn-danger">Remove all sources</button>
       </section>
     </div>
