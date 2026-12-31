@@ -5,7 +5,6 @@
 import { layOut } from './diagramLayout.js';
 
 const INK = '#1c2c6e';
-const RED = '#b3262b';
 const SOFT = '#4a5788';
 const LINE_HEIGHT = 24;
 
@@ -17,13 +16,10 @@ const outline = ({ x, y, w, h }, step) => (isDecision(step)
   ? [[x + 20, y], [x + w - 20, y], [x + w, y + h / 2], [x + w - 20, y + h], [x + 20, y + h], [x, y + h / 2]]
   : [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
 
-// The words and the minute, in the middle of a box
-function rowsOf(box, step) {
-  const top = box.y + box.h / 2 - ((box.lines.length + 1) * LINE_HEIGHT) / 2 + 18;
-  return {
-    words: box.lines.map((line, i) => [line, top + i * LINE_HEIGHT]),
-    minute: [minuteText(step), top + box.lines.length * LINE_HEIGHT],
-  };
+// Each row of text with its height, in the middle of a box
+function placeRows({ y, h }, rows) {
+  const top = y + h / 2 - (rows.length * LINE_HEIGHT) / 2 + 18;
+  return rows.map((row, i) => [row, top + i * LINE_HEIGHT]);
 }
 
 // The two short sides of an arrow head, which always points down into a box
@@ -53,7 +49,8 @@ export function drawDiagram({ steps, arrows }, onMinute) {
   steps.forEach((step, i) => {
     const box = boxes[i];
     const middle = box.x + box.w / 2;
-    const { words, minute: [minute, y] } = rowsOf(box, step);
+    const words = placeRows(box, [...box.lines, minuteText(step)]);
+    const [minute, y] = words.pop();
     const next = arrows.filter((a) => a.from === i).map((a) => `${a.label ? `${a.label}: ` : ''}${steps[a.to].text}`).join('. ');
     const group = svg('g', { class: 'diagram-step', role: 'button', tabindex: 0, 'aria-label': `${step.text}. ${minute}, show where this came from.${next ? ` Then ${next}` : ''}` });
     group.append(svg('polygon', { points: outline(box, step).join(' '), fill: '#fff', stroke: INK, 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
@@ -71,7 +68,7 @@ export function drawDiagram({ steps, arrows }, onMinute) {
 }
 
 /**
- * The same drawing as a PNG. Drawn again on a canvas, because a saved SVG would lose the font.
+ * The same drawing as a PNG, without the minutes: nobody can click them there. Drawn again on a canvas, because a saved SVG would lose the font.
  */
 export function toPicture({ steps, arrows }, title) {
   const { width, height, boxes, lines } = layOut(steps, arrows);
@@ -105,9 +102,7 @@ export function toPicture({ steps, arrows }, title) {
   steps.forEach((step, i) => {
     path(outline(boxes[i], step), true);
     const middle = boxes[i].x + boxes[i].w / 2;
-    const { words, minute: [minute, y] } = rowsOf(boxes[i], step);
-    for (const [line, lineY] of words) write(line, middle, lineY, INK, '700 17px Andika, Verdana, sans-serif');
-    write(minute, middle, y, RED, '700 15px Andika, Verdana, sans-serif');
+    for (const [line, lineY] of placeRows(boxes[i], boxes[i].lines)) write(line, middle, lineY, INK, '700 17px Andika, Verdana, sans-serif');
   });
   return new Promise((resolve) => { canvas.toBlob(resolve, 'image/png'); });
 }

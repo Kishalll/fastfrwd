@@ -5,6 +5,7 @@ import { parseYoutubeLink } from './youtubeLink.js';
 import { pathTo, readPath } from './paths.js';
 import { COMMANDS, parseCommand } from './commands.js';
 import { createCommandMenu } from './commandMenu.js';
+import { createChatMarks } from './chatMarks.js';
 import { renderQuiz } from './quiz.js';
 import { drawDiagram, toPicture } from './diagram.js';
 
@@ -1116,6 +1117,7 @@ function setupEventListeners() {
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handlePromptClick);
   els.messages.addEventListener('click', handlePromptClick);
+  chatMarks = createChatMarks(els.messages, $('#chat-marks'), isStill);
   els.starters.firstElementChild.append(...COMMANDS.filter(({ short }) => short).map(({ name, short }) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1951,6 +1953,7 @@ async function sendMessage() {
       renderAnswer(entry, answer, sources, extra);
       entry.querySelectorAll('.margin > *').forEach((proof, i) => arrive(proof, '10px 0', 160 + inTurn(i, 40)));
     };
+    const atBottom = isAtBottom();
     if ($('#view-chat').hidden) finish();
     else await withMotion('answer', finish);
     if (problem) { // it broke off halfway, so nothing was saved
@@ -1959,7 +1962,7 @@ async function sendMessage() {
       entry.lastElementChild.textContent = `It stopped here: ${problem.replace(/[.\s]+$/, '')}. This answer is not saved, ask again.`;
     }
     // It came in one piece: start reading at the question, not at the end
-    if (pieces === 1) entry.parentElement.scrollIntoView({ block: 'start' });
+    if (pieces === 1 && atBottom) entry.parentElement.scrollIntoView({ block: 'start' });
   } catch (err) {
     if (wasNew) setNew(true); // nothing was saved
     showProblem(entry, err.message, err.isHint);
@@ -2029,6 +2032,7 @@ const questionSizes = new ResizeObserver((sizes) => {
   shrinkQuestions();
 });
 let pinFrame = 0;
+let chatMarks;
 
 // --shrink goes from 0 to 1 with the scrolling, so it never jumps and can turn around halfway
 function shrinkQuestions() {
@@ -2060,10 +2064,15 @@ function appendAnswer() {
   return entry;
 }
 
+// Not for someone who is on the way to an older question
+function isAtBottom() {
+  const box = els.messages;
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 80 && !chatMarks.isJumping();
+}
+
 // Follow the text only for someone who is reading at the bottom
 function showLive(live, answer) {
-  const box = els.messages;
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const atBottom = isAtBottom();
   live.className = 'text live';
   live.textContent = answer.replace(CITATION, '');
   if (atBottom) scrollToBottom();

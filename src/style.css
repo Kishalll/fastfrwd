@@ -230,7 +230,7 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
   .side-closed .side-back { order: 1; }
   .side-closed .arrow { transform: translateX(31px) scaleX(-1); }
 }
-.chat-page { gap: 0; padding: 0; overflow: hidden; box-shadow: none; }
+.chat-page { position: relative; gap: 0; padding: 0; overflow: hidden; box-shadow: none; }
 .messages { flex: 1; overflow-y: auto; background-attachment: local; overscroll-behavior: contain; scroll-padding-top: 60px; }
 .messages, .ask {
   background-image:
@@ -283,6 +283,28 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
   content: ''; position: absolute; inset: auto 0 0; height: 2px; background: var(--line); box-shadow: 0 6px 10px rgba(28, 44, 110, 0.35);
   opacity: calc(var(--shrink, 0) * 4 - 3);
 }
+
+/* One mark per question. The list is always there, but only its right edge shows until someone points at it. */
+.chat-marks {
+  position: absolute; z-index: 3; top: calc(50% - 60px); right: var(--bar, 0px); translate: 0 -50%; width: min(300px, 70%);
+  border: 2px solid transparent; border-radius: 3px; clip-path: inset(0 0 0 calc(100% - 28px));
+  transition: background-color var(--fast), border-color var(--fast), box-shadow var(--fast);
+}
+.chat-marks ol {
+  position: relative; list-style: none; max-height: 235px; padding: 10px 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; /* seven and a half rows, so it shows that there are more */
+  mask-image: linear-gradient(transparent, #000 10px calc(100% - 10px), transparent);
+}
+.chat-marks button { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: 100%; height: 30px; padding: 0 4px 0 14px; border: 0; background: none; font-size: 16px; line-height: 24px; cursor: pointer; }
+.chat-marks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity var(--fast); }
+.chat-marks button::after { content: ''; flex: none; width: 10px; height: 3px; margin: 0 3px; border-radius: 2px; background: #8593bd; }
+.chat-marks [aria-current] { color: var(--red); font-weight: 700; }
+.chat-marks [aria-current]::after { width: 16px; height: 4px; margin: 0; background: var(--red); }
+.chat-marks button:hover, .chat-marks button:focus-visible { background: var(--tint); }
+.chat-marks button:focus-visible { outline-offset: -3px; }
+.chat-marks:is(:hover, :has(:focus-visible)) { border-color: var(--ink); background: var(--paper); box-shadow: 0 8px 18px rgba(6, 32, 22, 0.35); clip-path: inset(-30px); }
+.chat-marks:is(:hover, :has(:focus-visible)) span { opacity: 1; }
+.turn:focus { outline: none; }
+
 .entry > .text:has(> :is(h1, h2, h3, h4)) { padding-bottom: 7px; }
 .proof-btn { min-height: 28px; padding: 0; border: 0; background: none; color: var(--red); font-weight: 700; text-align: right; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .proof-from { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 3px -12px 5px 0; padding-right: 12px; /* room for the dots */ color: var(--ink-soft); font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
@@ -532,6 +554,7 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
   .session-title { flex-basis: 100%; }
   .chat-page { overflow: visible; }
   .messages { overflow: visible; background-attachment: scroll; }
+  .chat-marks { display: none; } /* nothing to point with */
   .home { grid-template-columns: minmax(0, 1fr); }
   #view-sessions { margin: 0 -28px -28px; }
   .home-intro { padding: 16px 4px; }
@@ -610,6 +633,7 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
 @media (prefers-reduced-motion: no-preference) {
   :is(a, button).btn:active:not(:disabled) { transform: scale(0.97); }
   .drop-zone.dragover { transform: scale(1.015); }
+  .chat-marks { transition: background-color var(--fast), border-color var(--fast), box-shadow var(--fast), clip-path var(--base) var(--ease-out); }
   .menu:not(:popover-open) { transform: scale(0.97); }
   .overlay.hidden .slip, .proof:not([open]) { transform: scale(0.98); }
   @starting-style {
