@@ -23,7 +23,6 @@
       <a id="new-session" class="btn nav-new" href="/new-session" data-view="new-session">New session</a>
     </nav>
     <nav id="nav-session" class="in-session" aria-label="This session" hidden>
-      <a href="/" data-view="chat">Chat</a>
       <a href="/" data-view="sources">Sources</a>
       <a href="/" data-view="past-chats">Chats</a>
       <button type="button" id="new-chat" class="btn nav-new">New chat</button>
@@ -115,19 +114,30 @@
 
   <!-- Chat -->
   <main id="view-chat" class="view spread" tabindex="-1" hidden>
-    <aside class="leaf leaf-left side" aria-label="Sources and chats">
-      <button type="button" id="side-toggle" class="side-toggle" aria-expanded="true">
-        <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="1" width="22" height="18" rx="2" /><path d="M8 1v18" /><path class="arrow" d="M17 7l-3 3 3 3" /></svg>
-        <span>Hide list</span>
+    <aside class="leaf leaf-left side" aria-label="Session">
+      <div class="side-top">
+        <a class="side-btn side-back" href="/" data-view="past-chats" title="All chats">
+          <svg class="when-open" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          <svg class="when-closed" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z" /></svg>
+          <span>All chats</span>
+        </a>
+        <button type="button" id="side-toggle" class="side-btn side-toggle" aria-expanded="true">
+          <svg width="24" height="20" viewBox="0 0 24 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="1" width="22" height="18" rx="2" /><path d="M8 1v18" /><path class="arrow" d="M17 7l-3 3 3 3" /></svg>
+        </button>
+      </div>
+      <h1 id="side-title" class="side-title renamable hand" tabindex="0" title="Double-click to rename"></h1>
+      <button type="button" id="side-new-chat" class="side-btn side-new" title="New chat">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <span>New chat</span>
       </button>
+      <h2 class="side-head">Chats</h2>
+      <ul id="side-chats" class="side-list"></ul>
       <div class="side-head">
         <h2>Sources</h2>
-        <a class="btn btn-primary" href="/" data-view="sources">Add</a>
+        <a href="/" data-view="sources">Add</a>
       </div>
-      <ul id="side-sources" class="side-sources"></ul>
+      <ul id="side-sources" class="side-list"></ul>
       <a id="see-all" class="see-all" href="/" data-view="sources"></a>
-      <h2>Chats in this session</h2>
-      <ul id="side-chats" class="side-sources"></ul>
     </aside>
     <div class="leaf leaf-right chat-page">
       <div id="messages" class="messages" role="log" aria-label="Chat"></div>

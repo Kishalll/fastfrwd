@@ -51,8 +51,9 @@ const $$ = (sel) => document.querySelectorAll(sel);
 
 const els = {
   newChat: $('#new-chat'),
+  sideNewChat: $('#side-new-chat'),
   newSession: $('#new-session'),
-  sessionTitle: $('#session-title'),
+  sessionTitles: $$('#session-title, #side-title'), // at the top, and in the list of the Chat page
   bookRing: $('#book-ring'),
   ringHint: $('#ring-hint'),
   sessionList: $('#session-list'),
@@ -355,7 +356,7 @@ function setSession(session) {
 
 function showSessionName(name) {
   state.session.name = name;
-  if (!els.sessionTitle.isContentEditable) els.sessionTitle.textContent = name; // not while it is being changed
+  for (const title of els.sessionTitles) if (!title.isContentEditable) title.textContent = name; // not while it is being changed
   els.sourcesOwner.textContent = name;
   els.pastTitle.textContent = `Chats in ${name}`;
 }
@@ -1031,11 +1032,13 @@ function setupEventListeners() {
 
   // Sessions
   els.sessionName.addEventListener('change', saveDraftName);
-  makeRenamable(els.sessionTitle, () => {
-    if (!state.session) return null;
-    const { id, name } = state.session;
-    return { name, save: (newName) => renameSession(id, newName) };
-  });
+  for (const title of els.sessionTitles) {
+    makeRenamable(title, () => {
+      if (!state.session) return null;
+      const { id, name } = state.session;
+      return { name, save: (newName) => renameSession(id, newName) };
+    });
+  }
   els.newAddPlaylist.addEventListener('click', loadPlaylist);
   els.newPlaylistUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadPlaylist(); });
   els.newUpload.addEventListener('click', () => els.fileInput.click());
@@ -1083,6 +1086,7 @@ function setupEventListeners() {
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handleStarterPromptClick);
   els.newChat.addEventListener('click', startNewChat);
+  els.sideNewChat.addEventListener('click', startNewChat);
   els.sideChats.addEventListener('click', onChatListClick);
   els.chatList.addEventListener('click', onChatListClick);
 }
@@ -1907,8 +1911,8 @@ function shrinkQuestions() {
 function showSide(isOpen) {
   $('#view-chat').classList.toggle('side-closed', !isOpen);
   els.sideToggle.setAttribute('aria-expanded', isOpen);
-  els.sideToggle.setAttribute('aria-label', isOpen ? 'Hide list' : 'Show sources and chats');
-  els.sideToggle.title = isOpen ? '' : 'Show sources and chats';
+  els.sideToggle.title = isOpen ? 'Hide this list' : 'Show chats and sources';
+  els.sideToggle.setAttribute('aria-label', els.sideToggle.title);
   localStorage.setItem('side', isOpen ? 'open' : 'closed');
 }
 
@@ -2095,13 +2099,15 @@ async function loadChats() {
     button.type = 'button';
     button.dataset.chatId = id;
     button.textContent = title;
-    button.title = 'Double-click to rename';
+    const setTip = () => { button.title = `${chat.title}. Double-click to rename.`; }; // long names are cut off
+    setTip();
     makeRenamable(button, () => ({
       name: chat.title,
       save: async (newTitle) => {
         ({ title: chat.title } = await api('PATCH', `/api/sessions/${session.id}/chat/chats/${encodeURIComponent(id)}`, { title: newTitle }));
         const card = [...els.chatList.children].find((el) => el.dataset.chatId === id);
         if (card) nameChatCard(card, chat.title);
+        setTip();
         return chat.title;
       },
     }));
@@ -2124,6 +2130,7 @@ function whenText(iso) {
 // Switching away while an answer is written would lose sight of it
 function lockChats(locked) {
   els.newChat.disabled = locked;
+  els.sideNewChat.disabled = locked;
   for (const el of [els.chatList, els.sideChats, els.sessionList, els.newSession]) el.inert = locked;
 }
 
@@ -2431,11 +2438,12 @@ function renderSideSources() {
     const button = li.firstElementChild;
     button.dataset.sourceId = source.id;
     button.setAttribute('aria-pressed', source.id === picked);
-    button.title = 'Ask about this one only';
+    button.title = `${source.name || source.id}. Click to ask about this one only.`;
     li.querySelector('.name').textContent = source.name || source.id;
     li.querySelector('.length').textContent = source.type === 'file' ? fileKind(source.name || '') : (source.duration || '').replace('Unknown', '');
     return li;
   }));
+  els.seeAll.hidden = state.sources.length > 0 && state.sources.length <= SIDE_SOURCES;
   els.seeAll.textContent = state.sources.length > 0 ? `See all ${state.sources.length}` : 'No sources yet, add some';
 }
 
