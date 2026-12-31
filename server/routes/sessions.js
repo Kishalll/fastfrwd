@@ -8,6 +8,7 @@ import {
   createSession, deleteSession, describeSession, getSession, listSessions,
   removeAllSources, renameSession, touchSession,
 } from '../services/sessions.js';
+import { getConversation } from '../services/chats.js';
 import playlistRoutes, { clearPlaylist, pauseOtherPlaylists } from './playlist.js';
 import uploadRoutes, { clearUploads, pauseOtherUploads } from './upload.js';
 import chatRoutes from './chat.js';
@@ -32,6 +33,16 @@ function openSession(session) {
  */
 router.get('/', (req, res) => {
   res.json({ sessions: listSessions() });
+});
+
+/**
+ * GET /api/sessions/of-chat/:chatId
+ * The session a chat belongs to, for a link to that chat
+ */
+router.get('/of-chat/:chatId', (req, res) => {
+  const session = getSession(getConversation(req.params.chatId).sessionId);
+  if (!session) return res.status(404).json({ error: 'That chat no longer exists' });
+  res.json({ session: describeSession(session) });
 });
 
 /**

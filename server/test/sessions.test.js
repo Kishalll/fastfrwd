@@ -232,3 +232,13 @@ test('removing all sources empties every session but keeps the chats', async () 
   assert.equal((await get('')).sessions.every((s) => s.videos + s.files === 0), true);
   assert.equal((await listed(one)).chats, 1);
 });
+
+test('the session of a chat can be found, and is gone together with it', async () => {
+  const id = await create('Has a chat');
+  await ask(id, 'linked', 'hello');
+  assert.equal((await get('/of-chat/linked')).session.id, id);
+
+  assert.equal((await send('GET', '/of-chat/unknown')).status, 404);
+  await send('DELETE', `/${id}`);
+  assert.equal((await send('GET', '/of-chat/linked')).status, 404);
+});

@@ -8,24 +8,24 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Andika:ital,wght@0,400;0,700;1,400&family=Kalam:wght@400;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <header class="top">
     <div class="top-left">
-      <a class="brand" href="#home" aria-label="FastFrwd, home"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
-      <a class="in-session" href="#sessions" hidden>All sessions</a>
+      <a class="brand" href="/" data-view="home" aria-label="FastFrwd, home"><svg width="29" height="20" viewBox="0 0 38 26" aria-hidden="true"><path d="M0 0l18 13L0 26zM19 0l18 13-18 13z" fill="currentColor" /></svg>FastFrwd</a>
+      <a class="in-session" href="/sessions" hidden>All sessions</a>
       <p id="session-title" class="session-title renamable hand in-session" tabindex="0" title="Double-click to rename" hidden></p>
     </div>
     <nav id="nav-app" aria-label="Main">
-      <a href="#sessions">Sessions</a>
-      <a href="#settings">Settings</a>
-      <a id="new-session" class="btn nav-new" href="#new-session">New session</a>
+      <a href="/sessions" data-view="sessions">Sessions</a>
+      <a href="/settings" data-view="settings">Settings</a>
+      <a id="new-session" class="btn nav-new" href="/new-session" data-view="new-session">New session</a>
     </nav>
     <nav id="nav-session" class="in-session" aria-label="This session" hidden>
-      <a href="#chat">Chat</a>
-      <a href="#sources">Sources</a>
-      <a href="#past-chats">Chats</a>
+      <a href="/" data-view="chat">Chat</a>
+      <a href="/" data-view="sources">Sources</a>
+      <a href="/" data-view="past-chats">Chats</a>
       <button type="button" id="new-chat" class="btn nav-new">New chat</button>
     </nav>
   </header>
@@ -36,8 +36,8 @@
       <h1 class="hand">Ask your lectures a question</h1>
       <p>Add a YouTube playlist, single videos or your own notes. FastFrwd answers from them and shows the minute it came from.</p>
       <div class="field-row">
-        <a class="btn btn-ask" href="#new-session">Start a new session</a>
-        <a class="btn" href="#sessions">Open your sessions</a>
+        <a class="btn btn-ask" href="/new-session">Start a new session</a>
+        <a class="btn" href="/sessions">Open your sessions</a>
       </div>
     </div>
     <!-- Only a picture of an answer, nothing in it can be clicked -->
@@ -122,10 +122,10 @@
       </button>
       <div class="side-head">
         <h2>Sources</h2>
-        <a class="btn btn-primary" href="#sources">Add</a>
+        <a class="btn btn-primary" href="/" data-view="sources">Add</a>
       </div>
       <ul id="side-sources" class="side-sources"></ul>
-      <a id="see-all" class="see-all" href="#sources"></a>
+      <a id="see-all" class="see-all" href="/" data-view="sources"></a>
       <h2>Chats in this session</h2>
       <ul id="side-chats" class="side-sources"></ul>
     </aside>
@@ -136,7 +136,7 @@
           <div class="margin"></div>
           <div>
             <h1 class="hand">Ask your first question</h1>
-            <p id="key-missing">NVIDIA needs a free key before it can answer. Add it in <a href="#settings">Settings</a>, or pick another AI under "Answer with".</p>
+            <p id="key-missing">NVIDIA needs a free key before it can answer. Add it in <a href="/settings">Settings</a>, or pick another AI under "Answer with".</p>
             <p>Or try one of these:</p>
             <div id="starters" class="field-row">
               <button type="button" class="btn" data-prompt="Teach me the 3 main ideas from my sources in plain language.">Teach me the 3 main ideas</button>
@@ -295,6 +295,6 @@
     </div>
   </div>
 
-  <script type="module" src="./main.js"></script>
+  <script type="module" src="/main.js"></script>
 </body>
 </html>

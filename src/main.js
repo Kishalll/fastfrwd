@@ -2,6 +2,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { createBookRing } from './bookRing.js';
 import { parseYoutubeLink } from './youtubeLink.js';
+import { pathTo, readPath } from './paths.js';
 
 marked.setOptions({
   breaks: true,
@@ -21,6 +22,7 @@ const state = {
   isDraft: false, // the New session page decides which session is open, none before its first source
   creating: null,
   chatId: null,
+  isNewChat: true, // no question asked yet
   isStreaming: false,
   isPlaylistProcessing: false,
   playlistPaused: false,
@@ -221,20 +223,56 @@ async function init() {
 }
 
 // ===== PAGES =====
+const pathOf = (name) => pathTo(name, { sessionId: state.session?.id, chatId: !state.isNewChat && state.chatId });
+
+// Shows the page of the address, with its session and chat
 async function showView(kind = 'page') {
-  const asked = location.hash.slice(1);
-  const name = Object.hasOwn(VIEWS, asked) ? asked : 'home';
-  // Reloaded, or came back from the New session page
-  if (IN_SESSION.includes(name) && !state.session) return reopenSession();
-  if (name === 'new-session' && state.isStreaming) return go('chat');
+  const path = location.pathname;
+  const asked = readPath(path);
+  if (!asked) return replaceView('home');
+  const { name, sessionId, chatId } = asked;
+  if (state.isStreaming) {
+    // Switching away while an answer is written would lose sight of it
+    const isOther = chatId ? chatId !== state.chatId : sessionId && (name === 'chat' || sessionId !== state.session.id);
+    if (isOther || name === 'new-session') return go('chat');
+  }
+
+  await finishDelete(); // the message belongs to the page it was on
+  const before = state.session;
+  try {
+    if (IN_SESSION.includes(name)) await openAsked(asked);
+  } catch (err) {
+    if (location.pathname !== path) return;
+    await replaceView('sessions');
+    setStatus(els.sessionsStatus, `Could not open this link: ${err.message}`, 'error');
+    return;
+  }
+  if (location.pathname !== path) return; // the next click was faster
 
   const current = $('.view:not([hidden])');
   if (!current || current.id === `view-${name}`) putView(name);
-  else await withMotion(kind, () => putView(name));
+  else await withMotion(kind, () => { if (location.pathname === path) putView(name); }); // it starts a moment later
+
+  if (!sessionId && !chatId || state.session === before) return;
+  await moving?.finished; // the pop-up would open behind the growing book
+  maybeShowResumeModal();
+}
+
+function replaceView(name) {
+  history.replaceState(null, '', pathOf(name));
+  return showView();
+}
+
+// Loads the session and chat of an address, unless they are open already
+async function openAsked({ name, sessionId, chatId }) {
+  if (chatId && chatId === state.chatId && state.session) return;
+  const id = sessionId || (await api('GET', `/api/sessions/of-chat/${chatId}`)).session.id;
+  if (state.session?.id !== id) await openSession(id, chatId);
+  else if (chatId) await showChat(chatId);
+  if (name === 'chat' && !chatId && !state.isNewChat) switchToChat(crypto.randomUUID(), { messages: [] });
 }
 
 function putView(name) {
-  const deleted = finishDelete(); // the message belongs to the page it was on
   if (name === 'new-session' && !state.isDraft) {
     leaveSession();
     state.isDraft = true;
@@ -245,7 +283,7 @@ function putView(name) {
   for (const el of $$('.in-session')) el.hidden = !IN_SESSION.includes(name);
   $('#nav-app').hidden = IN_SESSION.includes(name);
   for (const link of $$('.top nav a, .brand')) {
-    if (link.hash === `#${name}`) link.setAttribute('aria-current', 'page');
+    if (link.dataset.view === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   document.title = name === 'home' ? 'FastFrwd' : `${VIEWS[name]} - FastFrwd`;
@@ -260,17 +298,37 @@ function putView(name) {
   if (name === 'settings') loadSessions();
   if (name === 'sessions') {
     els.sessionList.replaceChildren(); // or the books of last time show for a moment
-    deleted.then(() => loadSessions()).then(() => {
+    els.sessionsStatus.replaceChildren();
+    loadSessions().then(() => {
       for (const book of els.sessionList.children) arrive(book, '0 40px', book.style.getPropertyValue('--distance') * 50);
     });
   }
 }
 
-async function go(name, kind) {
-  if (location.hash !== `#${name}`) history.pushState(null, '', `#${name}`);
+const go = (name, kind) => openPath(pathOf(name), kind);
+
+async function openPath(path, kind) {
+  if (location.pathname !== path) history.pushState(null, '', path);
   await showView(kind);
   window.scrollTo(0, 0);
   $('.view:not([hidden])')?.focus();
+}
+
+// Links inside the app switch the page without loading it again. In a new tab they work like any link.
+function onLinkClick(e) {
+  const link = e.target.closest('a');
+  if (!link || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (link.target || link.origin !== location.origin || !readPath(link.pathname)) return;
+  e.preventDefault();
+  if (link.pathname === location.pathname) return;
+  if (link === els.newSession) state.isDraft = false; // always an empty form
+  openPath(link.pathname);
+}
+
+// The links to the pages of the open session and chat
+function updateLinks() {
+  if (!state.session) return;
+  for (const link of $$('a[data-view]')) link.href = pathOf(link.dataset.view);
 }
 
 // ===== SESSIONS =====
@@ -291,8 +349,8 @@ const sessionUrl = (path = '') => `/api/sessions/${state.session.id}${path}`;
 
 function setSession(session) {
   state.session = session;
-  localStorage.setItem('open_session', session.id);
   showSessionName(session.name);
+  updateLinks();
 }
 
 function showSessionName(name) {
@@ -321,24 +379,15 @@ function leaveSession() {
  * Load a session, with one of its chats or the last used one ready on the Chat page
  */
 async function openSession(id, chatId) {
-  const { session } = await api('POST', `/api/sessions/${encodeURIComponent(id)}/open`);
+  const path = location.pathname;
+  const { session } = await api('POST', `/api/sessions/${id}/open`);
+  if (location.pathname !== path) return;
   leaveSession();
   setSession(session);
   const [chats] = await Promise.all([loadChats(), refreshKnowledgeAndSnapshots(false)]);
   if (state.session !== session) return;
   const newest = chats[0]?.id;
   if (chatId || newest) await showChat(chatId || newest).catch(() => newest && showChat(newest));
-}
-
-async function reopenSession() {
-  try {
-    await openSession(localStorage.getItem('open_session'), localStorage.getItem('chat_id'));
-  } catch (e) {
-    go('sessions');
-    return;
-  }
-  await showView();
-  maybeShowResumeModal();
 }
 
 // The New session page only creates one once there is something to put in it
@@ -383,7 +432,7 @@ async function loadSessions(place = 0) {
 
   const add = document.createElement('li');
   add.className = 'session-new';
-  add.innerHTML = '<a href="#new-session"><span class="plus" aria-hidden="true"></span>New session</a>';
+  add.innerHTML = '<a href="/new-session"><span class="plus" aria-hidden="true"></span>New session</a>';
   els.sessionList.append(add);
   for (const button of els.bookRing.querySelectorAll('.ring-btn')) button.hidden = sessions.length === 0;
   els.ringHint.textContent = sessions.length > 0 ? `${plural(sessions.length, 'session')}. ` : '';
@@ -455,14 +504,7 @@ function sessionCard(session) {
   return card;
 }
 
-async function openFromList({ id }) {
-  // Still open: nothing to load again, and nothing that is loading gets interrupted
-  const isOpen = state.session?.id === id;
-  if (!isOpen) await openSession(id);
-  await go('past-chats', 'book');
-  await moving?.finished; // the pop-up would open behind the growing book
-  if (!isOpen) maybeShowResumeModal();
-}
+const openFromList = ({ id }) => openPath(pathTo('past-chats', { sessionId: id }), 'book');
 
 async function renameSession(id, name) {
   const { session } = await api('PATCH', `/api/sessions/${id}`, { name });
@@ -543,10 +585,7 @@ async function deleteFromList({ id, name, ...session }) {
   });
   if (!confirmed) return;
 
-  if (state.session?.id === id) {
-    leaveSession();
-    localStorage.removeItem('open_session');
-  }
+  if (state.session?.id === id) leaveSession();
   deletedIds.add(id);
   const place = bookRing.front();
   const book = els.sessionList.querySelector('.front');
@@ -968,7 +1007,8 @@ async function deferHeldJobs() {
 
 // ===== EVENT LISTENERS =====
 function setupEventListeners() {
-  window.addEventListener('hashchange', () => showView()); // back and forward too
+  window.addEventListener('popstate', () => showView()); // back and forward
+  document.addEventListener('click', onLinkClick);
   window.addEventListener('pagehide', finishDelete);
   for (const type of ['keydown', 'pointerdown']) {
     window.addEventListener(type, () => root.classList.toggle('by-key', type === 'keydown'), true);
@@ -990,7 +1030,6 @@ function setupEventListeners() {
   els.proof.addEventListener('click', (e) => { if (e.target === els.proof) els.proof.close(); }); // the backdrop
 
   // Sessions
-  els.newSession.addEventListener('click', () => { state.isDraft = false; }); // always an empty form
   els.sessionName.addEventListener('change', saveDraftName);
   makeRenamable(els.sessionTitle, () => {
     if (!state.session) return null;
@@ -1039,7 +1078,7 @@ function setupEventListeners() {
   });
   els.sourceFilter.addEventListener('change', renderSideSources);
   addMenu(els.sourceFilter);
-  addMenu(els.engine, { note: modelName, footer: 'Models of the other AIs can be changed in <a href="#settings">Settings</a>.' });
+  addMenu(els.engine, { note: modelName, footer: 'Models of the other AIs can be changed in <a href="/settings">Settings</a>.' });
   addMenu(els.mode, { note: (mode) => MODE_NOTES[mode] });
   els.sideSources.addEventListener('click', onSideSourceClick);
   els.starters.addEventListener('click', handleStarterPromptClick);
@@ -1737,6 +1776,16 @@ async function sendMessage() {
   els.chatInput.value = '';
   els.chatInput.style.height = 'auto';
 
+  // With its first question a chat gets its own address
+  const wasNew = state.isNewChat;
+  const setNew = (isNew) => {
+    const path = pathOf('chat');
+    state.isNewChat = isNew;
+    updateLinks();
+    if (location.pathname === path) history.replaceState(null, '', pathOf('chat'));
+  };
+  setNew(false);
+
   appendQuestion(message);
   const entry = appendAnswer();
   arrive(entry.previousElementSibling.querySelector('h2'), '0 28px');
@@ -1792,6 +1841,7 @@ async function sendMessage() {
     // It came in one piece: start reading at the question, not at the end
     if (pieces === 1) entry.parentElement.scrollIntoView({ block: 'start' });
   } catch (err) {
+    if (wasNew) setNew(true); // nothing was saved
     showProblem(entry, err.message);
     if (isApiKeyIssue(err.message)) handleApiKeyFailure();
   }
@@ -1974,7 +2024,8 @@ function showProof({ source, timestamp, text }) {
 // ===== SAVED CHATS =====
 function switchToChat(id, { messages, mode }) {
   state.chatId = id;
-  if (state.session) localStorage.setItem('chat_id', id);
+  state.isNewChat = messages.length === 0;
+  updateLinks();
   els.mode.value = mode || '';
   showPicked(els.mode);
   els.messages.replaceChildren();
@@ -1994,10 +2045,11 @@ function markOpenChat() {
 
 async function showChat(id) {
   const { session } = state;
+  const path = location.pathname;
   const response = await fetch(sessionUrl(`/chat/history?chatId=${encodeURIComponent(id)}`));
   if (!response.ok) throw new Error('the server did not answer');
   const chat = await response.json();
-  if (state.session === session) switchToChat(id, chat);
+  if (state.session === session && location.pathname === path) switchToChat(id, chat);
 }
 
 async function startNewChat() {
@@ -2086,8 +2138,8 @@ async function onChatListClick(event) {
   if (els.sideChats.contains(button)) {
     if (event.detail > 1) return; // a double click renames it
     if (button.dataset.chatId !== state.chatId) {
-      await showChat(button.dataset.chatId).catch(() => {});
-      scrollToBottom();
+      history.pushState(null, '', pathTo('chat', button.dataset));
+      await showView();
     }
     if (!els.sideChats.querySelector('.renamable')) els.chatInput.focus();
     return;
@@ -2097,8 +2149,7 @@ async function onChatListClick(event) {
   els.chatsStatus.innerHTML = '';
   try {
     if (button.classList.contains('chat-open')) {
-      await showChat(card.dataset.chatId);
-      go('chat');
+      await openPath(pathTo('chat', card.dataset));
     } else {
       await removeChat(card);
     }
