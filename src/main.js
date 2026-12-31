@@ -97,6 +97,7 @@ const els = {
   chatList: $('#chat-list'),
   chatsStatus: $('#chats-status'),
   aiList: $('#ai-list'),
+  historyList: $('#history-list'),
   settingsStatus: $('#settings-status'),
   settingsKeyStatus: $('#settings-key-status'),
   settingsApiKeyInput: $('#settings-api-key-input'),
@@ -141,6 +142,7 @@ const DOUBLE_CLICK_MS = 350;
 const UNDO_MS = 5000;
 const PINNED_HEIGHT = 48; // the strip that stays of a question, same as in style.css
 const LONG_QUESTION = 160; // longer ones are not written by hand
+const COPY_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="12" rx="2" /><path d="M15 5V4a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h1" /></svg>';
 // The tag the AI puts after what it used, like [S2] or [S1, S3]
 const CITATION = /\s*\[S\d+(?:\s*,\s*S?\d+)*\]/g;
 
@@ -295,7 +297,10 @@ function putView(name) {
   (isNew ? $('#new-loading-slot') : $('#upload-status-slot')).append(els.uploadStatus);
 
   if (name === 'chat') scrollToBottom();
-  if (name === 'settings') refreshSettingsKeyStatus();
+  if (name === 'settings') {
+    refreshSettingsKeyStatus();
+    loadHistory();
+  }
   if (name === 'settings') loadSessions();
   if (name === 'sessions') {
     els.sessionList.replaceChildren(); // or the books of last time show for a moment
@@ -1127,6 +1132,50 @@ function hasApiKey() {
 function syncApiKeyDependentUI() {
   els.keyMissing.hidden = hasApiKey() || Boolean(els.engine.value);
   renderAiList();
+}
+
+// ===== VIDEO HISTORY =====
+async function loadHistory() {
+  let history;
+  try {
+    ({ history } = await api('GET', '/api/history'));
+  } catch (err) {
+    setStatus(els.settingsStatus, `Could not load the video history: ${err.message}`, 'error');
+    return;
+  }
+  els.historyList.replaceChildren(...history.map(({ id, url, title, videos, addedAt }) => {
+    const row = document.createElement('li');
+    row.innerHTML = `
+      <div><a target="_blank" rel="noopener"></a><p class="small"></p></div>
+      <div class="history-actions">
+        <button type="button" class="text-btn" data-action="use">Use again</button>
+        <button type="button" class="text-btn" data-action="remove">Remove</button>
+      </div>
+    `;
+    const link = row.querySelector('a');
+    link.href = url;
+    link.textContent = title;
+    row.querySelector('p').textContent = `${url.includes('/playlist?') ? `Playlist, ${plural(videos, 'video')}` : 'Video'}. ${whenText(addedAt)}`;
+    const [use, remove] = row.querySelectorAll('button');
+    use.after(copyButton('Copy link', `Copy link: ${title}`, { text: url }));
+    use.title = 'Start a new session with it';
+    for (const button of [use, remove]) button.setAttribute('aria-label', `${button.textContent}: ${title}`);
+    use.addEventListener('click', async () => {
+      state.isDraft = false; // an empty form
+      await go('new-session');
+      els.newPlaylistUrl.value = url;
+      els.newAddPlaylist.focus();
+    });
+    remove.addEventListener('click', async () => {
+      try {
+        await api('DELETE', `/api/history/${id}`);
+        await foldAway(row);
+      } catch (err) {
+        setStatus(els.settingsStatus, `Could not remove it: ${err.message}`, 'error');
+      }
+    });
+    return row;
+  }));
 }
 
 async function refreshSettingsKeyStatus() {
@@ -1996,6 +2045,44 @@ function renderAnswer(entry, markdown, sources = []) {
     text.append(node);
     return [margin, text];
   }));
+
+  const html = [...entry.querySelectorAll('.text')].map((text) => text.innerHTML).join('');
+  const copy = copyButton('Copy', 'Copy this answer', { text: markdown.replace(CITATION, ''), html });
+  copy.firstElementChild.className = 'copy-answer';
+  copy.firstElementChild.insertAdjacentHTML('afterbegin', COPY_ICON);
+  const margin = document.createElement('div');
+  margin.className = 'margin';
+  const row = document.createElement('div');
+  row.append(copy);
+  entry.append(margin, row);
+}
+
+// The result is said next to the button: inside it a screen reader would not read it out
+function copyButton(label, name, { text, html }) {
+  const box = document.createElement('span');
+  box.className = 'copy';
+  box.innerHTML = '<button type="button" class="text-btn"></button><span role="status"></span>';
+  const [button, result] = box.children;
+  button.textContent = label;
+  button.setAttribute('aria-label', name);
+  let timer;
+  button.addEventListener('click', async () => {
+    try {
+      // Word and Docs take the formatted one, text fields the other
+      if (html && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' }),
+        })]);
+      } else await navigator.clipboard.writeText(text);
+      result.textContent = 'Copied';
+    } catch {
+      result.textContent = 'Could not copy';
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { result.textContent = ''; }, 2000);
+  });
+  return box;
 }
 
 // Removes the [S1] tags from the text and returns their numbers

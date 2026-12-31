@@ -242,12 +242,19 @@
 
   <!-- Settings -->
   <main id="view-settings" class="view settings" tabindex="-1" hidden>
-    <section class="slip settings-main" aria-labelledby="settings-title">
-      <h1 id="settings-title">Settings</h1>
-      <h2>AIs you can use</h2>
-      <p>These were found on your computer. Installed a new one? Restart FastFrwd to see it here.</p>
-      <ul id="ai-list" class="ai-list"></ul>
-    </section>
+    <div class="settings-main">
+      <section class="slip" aria-labelledby="settings-title">
+        <h1 id="settings-title">Settings</h1>
+        <h2>AIs you can use</h2>
+        <p>These were found on your computer. Installed a new one? Restart FastFrwd to see it here.</p>
+        <ul id="ai-list" class="ai-list"></ul>
+      </section>
+      <section class="slip" aria-labelledby="history-title">
+        <h2 id="history-title">Video history</h2>
+        <p>The YouTube playlists and videos you added. They stay here when you delete their session.</p>
+        <ul id="history-list" class="ai-list history-list"></ul>
+      </section>
+    </div>
     <div class="settings-side">
       <div id="settings-status" class="status-area" role="status" aria-live="polite" aria-atomic="true"></div>
       <section class="slip" aria-labelledby="key-title">

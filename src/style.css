@@ -279,6 +279,11 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
 .entry > .text:has(> :is(h1, h2, h3, h4)) { padding-bottom: 7px; }
 .proof-btn { min-height: 28px; padding: 0; border: 0; background: none; color: var(--red); font-weight: 700; text-align: right; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 .proof-from { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 3px -12px 5px 0; padding-right: 12px; /* room for the dots */ color: var(--ink-soft); font-size: 15px; line-height: 21px; overflow-wrap: anywhere; }
+/* Copying, with the result next to the button */
+.copy { display: inline-flex; align-items: center; gap: 10px; }
+.copy [role="status"] { color: var(--ink-soft); font-size: 16px; }
+.copy-answer { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 3px; background: var(--paper); color: var(--ink-soft); font-size: 16px; cursor: pointer; transition: background-color var(--fast), color var(--fast); }
+.copy-answer:hover { background: var(--tint); color: var(--ink); }
 .live { white-space: pre-wrap; }
 .waiting { color: var(--ink-soft); }
 /* The dots keep their place and are only uncovered, so the line never moves */
@@ -402,7 +407,8 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
 
 /* Settings */
 .settings { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; }
-.settings-main { flex: 999 1 560px; padding: 32px 36px; }
+.settings-main { flex: 999 1 560px; display: flex; flex-direction: column; gap: 24px; }
+.settings-main .slip { padding: 32px 36px; }
 .settings-main h2 { padding-top: 8px; }
 .settings-side { flex: 1 1 340px; display: flex; flex-direction: column; gap: 24px; }
 .settings-side .btn-danger { align-self: flex-start; }
@@ -411,6 +417,9 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
 .ai-list { list-style: none; padding: 0; }
 .ai-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .ai-list li > div:first-child { flex: 1 1 300px; }
+.history-list:empty::after { content: 'Nothing here yet.'; color: var(--ink-soft); }
+.history-list a { font-weight: 700; overflow-wrap: anywhere; }
+.history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
 .ai-model { display: flex; align-items: center; gap: 10px; max-width: 100%; }
 .ai-model label { font-weight: 400; }
 .ai-model .menu-button { flex: 0 1 280px; width: 280px; }
@@ -504,7 +513,7 @@ body:has(#view-chat:not([hidden])) .top { display: none; } /* the list has its o
   .list-head { display: none; }
   .video-item, .file-item { grid-template-columns: minmax(0, 1fr) auto auto; }
   .video-title, .file-name { grid-column: 1 / -1; padding-top: 6px; }
-  .settings-main { padding: 22px 18px; }
+  .settings-main .slip { padding: 22px 18px; }
   .example { padding-bottom: 0; }
   .example-tabs { padding-left: 0; }
   .example-tabs span { padding: 0 12px; }

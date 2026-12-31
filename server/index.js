@@ -7,6 +7,7 @@ import { CHAT_MODEL, checkKey, isKeyRejected } from './services/nvidia.js';
 
 import sessionRoutes from './routes/sessions.js';
 import mcpRoutes from './routes/mcp.js';
+import historyRoutes from './routes/history.js';
 import { listAgents } from './services/agents.js';
 
 dotenv.config();
@@ -194,6 +195,7 @@ app.delete('/api/config/api-key', (req, res) => {
 
 // Routes
 app.use('/api/sessions', sessionRoutes);
+app.use('/api/history', historyRoutes);
 app.use('/mcp', mcpRoutes);
 
 // The model NVIDIA answers with, and the AI tools on this computer that can answer instead

@@ -8,6 +8,7 @@ import { chunkText } from '../services/chunker.js';
 import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
 import { addSourceTo, describeSession, nameIfEmpty, removeSourceFrom, setUnloaded, sourcesOf } from '../services/sessions.js';
+import { addToHistory } from '../services/history.js';
 import { syncUploadItemOnSourceRemoval } from './upload.js';
 
 const router = Router();
@@ -219,7 +220,8 @@ async function processVideoItem(state, item, run) {
 }
 
 // Loads the waiting videos of a batch. The counts it reports are about that batch only.
-async function streamPlaylistItems({ req, res, run, batch }) {
+// A new link goes into the history once one of its videos is ready.
+async function streamPlaylistItems({ req, res, run, batch, newLink }) {
   const { state } = req;
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -240,7 +242,14 @@ async function streamPlaylistItems({ req, res, run, batch }) {
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
+  let isListed = !newLink;
+  const list = () => {
+    if (!isListed) addToHistory(newLink, { title: state.title, videos: batch.length });
+    isListed = true;
+  };
+
   const counts = countItems(batch);
+  if (counts.done > 0) list();
   send('playlist', {
     title: state.title,
     videoCount: counts.total,
@@ -278,6 +287,7 @@ async function streamPlaylistItems({ req, res, run, batch }) {
 
       if (result.status === 'done') {
         runTotalChunks += result.chunkCount || 0;
+        list();
       }
 
       const progressCounts = countItems(batch);
@@ -359,7 +369,7 @@ router.post('/load', async (req, res) => {
     return res.status(400).json({ error: err.message });
   }
 
-  await streamPlaylistItems({ req, res, run, batch });
+  await streamPlaylistItems({ req, res, run, batch, newLink: url });
 });
 
 /**
