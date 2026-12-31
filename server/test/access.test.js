@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import os from 'node:os';
 import { startServer } from './start-server.js';
 
@@ -22,6 +23,17 @@ test('other websites are refused', async () => {
     assert.equal(res.status, 403, origin);
     assert.equal(res.headers.get('access-control-allow-origin'), null, origin);
   }
+});
+
+test('a website whose name points to this computer is refused', async () => {
+  const status = (host) => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: server.port, path: '/api/health', headers: { Host: host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on('error', reject);
+  });
+  assert.equal(await status(`evil.example:${server.port}`), 403);
+  assert.equal(await status(`localhost:${server.port}`), 200);
 });
 
 const lan = Object.values(os.networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal);

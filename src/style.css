@@ -63,6 +63,11 @@ label { font-weight: 700; }
 }
 .text-btn:hover { color: var(--red); }
 .text-btn:disabled { opacity: 0.55; }
+.suggestion {
+  padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left;
+  text-decoration: underline; text-underline-offset: 4px; cursor: pointer;
+}
+.suggestion:hover { color: var(--red); }
 .field { min-height: 46px; width: 100%; padding: 0 12px; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); }
 ::placeholder { color: var(--ink-soft); opacity: 1; }
 .field-row { display: flex; flex-wrap: wrap; gap: 10px; }

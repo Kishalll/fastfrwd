@@ -8,6 +8,7 @@ import { isTalk, talkInstead } from './talk.js';
 
 const MANY_STEPS = 10; // more are asked for again, but never cut off
 const MAX_STEPS = 20;
+const FEW_STEPS = 4; // with less, half of the method is missing. The page hides its button then.
 
 const TASK = `Turn how something works in the PASSAGES into a flowchart for a student who is new to it.
 - Work out from what the student typed what they want to see. There can be typos. Without a topic, pick the most important process or method.
@@ -65,13 +66,29 @@ function readDiagram(text, passages) {
   };
 }
 
-export async function* diagram({ typed, passages, ask, describe, minuteOf, onStatus, extra }) {
+const lastDiagram = ({ steps }) => `
+
+The last diagram in this chat, made from the same sources:
+${steps.map(({ text }, i) => `${i + 1}. ${text}`).join('\n')}
+
+`;
+const MAYBE_CHANGE = 'If they only say how the diagram should be, like simpler or shorter, they mean this one: draw it again that way. That is not a topic, and their sources do cover it. If they name something to draw, draw that and forget this one.';
+const simpler = (most) => `They want this same diagram simpler, and their sources do cover it. Draw it again with at most ${most} steps. Put steps that belong together into one, and leave out small details. Do not copy the list above.`;
+
+const AS_SIMPLE_AS_IT_GETS = 'This diagram is already as simple as I can make it. With fewer steps, something you need to follow it would be missing.';
+
+// simplify: the student wants the last diagram with fewer steps
+export async function* diagram({ typed: message, passages, ask, describe, minuteOf, onStatus, last, simplify, extra }) {
+  if (simplify && last.steps.length <= FEW_STEPS) return yield AS_SIMPLE_AS_IT_GETS;
+  const most = simplify ? last.steps.length - 1 : MANY_STEPS;
+  const aim = simplify ? Math.max(FEW_STEPS, Math.ceil(last.steps.length * 0.6)) : 8; // asked for, a click has to be noticed
+  const typed = !last ? message : message + lastDiagram(last) + (simplify ? simpler(aim) : MAYBE_CHANGE);
   const texts = spread(passages.map(describe), (text) => text.length).join('\n\n---\n\n');
 
   onStatus('Drawing the steps');
   let found = null;
   let request = typed;
-  for (let i = 0; i < 2 && !(found?.steps.length <= MANY_STEPS); i++) {
+  for (let i = 0; i < 2 && !(found?.steps.length <= most); i++) {
     let text = '';
     for await (const piece of ask(TASK, texts, request)) text += piece;
     if (isTalk(text)) {
@@ -79,9 +96,11 @@ export async function* diagram({ typed, passages, ask, describe, minuteOf, onSta
       return yield text;
     }
     found = readDiagram(text, passages) || found;
-    request = `${typed}\n\nAt most 8 steps. Put small ones together, and leave nothing out at the end.`;
+    request = `${typed}\n\nAt most ${aim} steps. Put small ones together, and leave nothing out at the end.`;
   }
   if (!found) throw hint('I could not turn this into a diagram. Ask once more, or say it a little differently, like /diagram how sorting works.');
+
+  if (simplify && found.steps.length > most) return yield AS_SIMPLE_AS_IT_GETS;
 
   extra.diagram = {
     ...found,

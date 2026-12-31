@@ -1114,7 +1114,8 @@ function setupEventListeners() {
   addMenu(els.engine, { note: modelName, footer: 'Models of the other AIs can be changed in <a href="/settings">Settings</a>.' });
   addMenu(els.mode, { note: (mode) => MODE_NOTES[mode] });
   els.sideSources.addEventListener('click', onSideSourceClick);
-  els.starters.addEventListener('click', handleStarterPromptClick);
+  els.starters.addEventListener('click', handlePromptClick);
+  els.messages.addEventListener('click', handlePromptClick);
   els.starters.firstElementChild.append(...COMMANDS.filter(({ short }) => short).map(({ name, short }) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -1130,7 +1131,8 @@ function setupEventListeners() {
   els.chatList.addEventListener('click', onChatListClick);
 }
 
-function handleStarterPromptClick(event) {
+// Buttons in a new chat, and commands an answer suggests. The student can still change it.
+function handlePromptClick(event) {
   const { prompt } = event.target.closest('button')?.dataset || {};
   if (!prompt) return;
   els.chatInput.value = prompt;
@@ -2078,6 +2080,23 @@ function showProblem(entry, message, isHint) {
   scrollToBottom();
 }
 
+// A command on a line of its own, like "/diagram how sorting works", is a suggestion to click
+function linkCommands(entry) {
+  const isEdge = (node) => !node || node.nodeName === 'BR';
+  const texts = document.createTreeWalker(entry, NodeFilter.SHOW_TEXT);
+  const found = [];
+  while (texts.nextNode()) {
+    const node = texts.currentNode;
+    if (isEdge(node.previousSibling) && isEdge(node.nextSibling) && parseCommand(node.data)?.topic) found.push(node);
+  }
+  for (const node of found) {
+    const button = document.createElement('button');
+    Object.assign(button, { type: 'button', className: 'suggestion', textContent: node.data.trim() });
+    button.dataset.prompt = button.textContent;
+    node.replaceWith(button);
+  }
+}
+
 /**
  * One row per paragraph, with the proof for that paragraph in the margin
  */
@@ -2124,6 +2143,7 @@ function renderAnswer(entry, markdown, sources = [], { quiz, diagram } = {}) {
   }));
 
   const html = [...entry.querySelectorAll('.text')].map((text) => text.innerHTML).join('');
+  linkCommands(entry); // after the html, which is for copying
   const copy = copyButton('Copy', 'Copy this answer', { text: markdown.replace(CITATION, ''), html });
   copy.firstElementChild.className = 'copy-answer';
   copy.firstElementChild.insertAdjacentHTML('afterbegin', COPY_ICON);

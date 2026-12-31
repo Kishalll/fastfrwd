@@ -3,12 +3,15 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import fs from 'fs';
+import { randomBytes } from 'crypto';
 import { CHAT_MODEL, checkKey, isKeyRejected } from './services/nvidia.js';
 
 import sessionRoutes from './routes/sessions.js';
 import mcpRoutes from './routes/mcp.js';
 import historyRoutes from './routes/history.js';
 import { listAgents } from './services/agents.js';
+import { showPage } from './page.js';
+import { guard } from './access.js';
 
 dotenv.config();
 
@@ -31,21 +34,10 @@ if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 
 const app = express();
 
-// The server adds the saved API key by itself, so only local pages may call it
-app.use((req, res, next) => {
-  const { origin } = req.headers;
-  if (!origin || isLocalOrigin(origin)) return next();
-  res.status(403).json({ error: 'Requests from other sites are not allowed' });
-});
+// "npm run share" makes up a password that is gone after a restart
+const sharePassword = process.argv.includes('--share') ? randomBytes(9).toString('base64url') : undefined;
+app.use(guard(sharePassword));
 app.use(express.json({ limit: '50mb' }));
-
-function isLocalOrigin(origin) {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(origin).hostname);
-  } catch {
-    return false;
-  }
-}
 
 function upsertEnvKey(filePath, key, value) {
   const line = `${key}=${value}`;
@@ -214,6 +206,8 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+showPage(app, join(__dirname, '..', 'dist')); // last, it takes every address that is left
+
 // Ctrl+C or a closed terminal: exit properly, which also stops the AI tools
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit());
 
@@ -223,5 +217,9 @@ const tools = await listAgents();
 console.log(`Found: ${tools.map(tool => tool.name).join(', ') || 'none, NVIDIA answers'}`);
 
 app.listen(PORT, '127.0.0.1', () => {
-  console.log(`\n🚀 FastFrwd server running on http://localhost:${PORT}\n`);
+  console.log(`\n🚀 FastFrwd is running. Open http://localhost:${PORT}\n`);
+  if (sharePassword) {
+    console.log(`Shared until you stop it. In another terminal run:\n\n  cloudflared tunnel --url http://localhost:${PORT}\n`);
+    console.log(`Send your friend that link and this password (any name works): ${sharePassword}\n`);
+  }
 });

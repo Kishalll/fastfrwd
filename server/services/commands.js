@@ -11,6 +11,7 @@ import { quiz } from './quiz.js';
 import { diagram } from './diagram.js';
 import { talkInstead } from './talk.js';
 import vectorStore from './vectorStore.js';
+import { parseCommand } from '../../src/commands.js';
 
 const PART_CHARS = 80000; // about 20,000 tokens, every AI reads that quickly
 
@@ -63,6 +64,24 @@ async function pickPassages(text, sourceIds) {
   const named = sourcesNamed(text, sourceIds);
   if (named.length > 0) return { passages: inOrder(vectorStore.list(named), sourceIds), isWhole: true };
   return { passages: inOrder(await findPassages(text, undefined, sourceIds), sourceIds), isWhole: false };
+}
+
+// The passages an answer was made from. A saved proof has the start of its passage.
+function passagesOf({ sources }, sourceIds) {
+  const cited = new Set(sources.flatMap(({ sourceId, proofs }) => proofs.map(({ text }) => sourceId + text)));
+  return vectorStore.list(sourceIds).filter((p) => cited.has(p.metadata.sourceId + p.text.substring(0, 400)));
+}
+
+const FEWER = /,?\s*with fewer steps$/i; // what the "Make it simpler" button adds
+const SIMPLER = /^(make (it|this) )?(simpler|shorter)$/i; // the same, typed
+
+// The diagram a message can be about: the one with the same topic, or else the last one
+function diagramBefore(topic, history) {
+  const about = (text) => text.replace(FEWER, '').trim().toLowerCase();
+  const diagrams = history.flatMap((message, i) => (message.diagram ? [{ ...message, about: about(parseCommand(history[i - 1].content)?.topic || '') }] : []));
+  const same = diagrams.findLast((d) => d.about === about(` ${topic}`));
+  const last = same || diagrams.at(-1);
+  return { last, simplify: Boolean(same) && FEWER.test(` ${topic}`) || Boolean(last) && SIMPLER.test(topic) };
 }
 
 // Groups of what fits in one go. Something longer gets a group of its own.
@@ -129,7 +148,15 @@ export async function runCommand({ name, topic }, { apiKey, agent, sourceIds, so
     return { stream: [text], passages, extra: {}, timings: {} };
   }
 
-  const { passages, isWhole } = await pickPassages(topic, searchIn);
+  let { passages, isWhole } = await pickPassages(topic, searchIn);
+  // "with fewer steps" is about the last diagram, and searching for those words does not find what it was about
+  let { last, simplify } = name === 'diagram' && topic ? diagramBefore(topic, history) : {};
+  if (last) {
+    const before = passagesOf(last, searchIn);
+    if (before.length === 0) last = null; // its source is gone or not picked
+    const ids = new Set(passages.map((p) => p.id));
+    passages = inOrder([...passages, ...before.filter((p) => !ids.has(p.id))], searchIn);
+  }
   const names = vectorStore.getSources().filter(({ id }) => searchIn.includes(id)).map((source) => `- ${source.name}`).join('\n');
   const ask = async function* (task, context, request) {
     const messages = [
@@ -140,5 +167,5 @@ export async function runCommand({ name, topic }, { apiKey, agent, sourceIds, so
     yield* agent ? askAgent(agent, messages, { passages, sourceIds: searchIn }) : await chatStream(messages, apiKey);
   };
   const extra = {};
-  return { stream: COMMANDS[name]({ typed: topic ? `The student typed: /${name} ${topic}\n\n${CHECK_FIRST}` : `The student typed: /${name}`, passages, isWhole, ask, describe: (p, i) => describePassage(p, i + 1), minuteOf, onStatus, history, extra }), passages, extra, timings: {} };
+  return { stream: COMMANDS[name]({ typed: topic ? `The student typed: /${name} ${topic}\n\n${CHECK_FIRST}` : `The student typed: /${name}`, passages, isWhole, ask, describe: (p, i) => describePassage(p, i + 1), minuteOf, onStatus, history, last: last?.diagram, simplify, extra }), passages, extra, timings: {} };
 }

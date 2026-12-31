@@ -246,6 +246,84 @@ test('when the AI talks instead, that is the answer', async () => {
   }
 });
 
+test('the card of a quiz chat shows its questions, not the answers', async () => {
+  const id = await newSession({ 'cats.txt': 'all about cats' });
+  reply = () => JSON.stringify({ questions: [question(1), question(2)] });
+  await run(id, '/quiz');
+  const { chats: [{ preview }] } = await (await realFetch(`${base}/${id}/chat/chats`)).json();
+  assert.equal(preview, 'Question 1? Question 2?');
+});
+
+test('"with fewer steps" changes the last diagram, with what it was made from', async () => {
+  const id = await newSession({ 'cats.txt': `${long('cats')}${long('dogs')}The secret landing trick.` });
+  const chatId = crypto.randomUUID();
+  let from;
+  reply = (text) => {
+    from = Number(/\[S(\d+)\](?:(?!\[S\d)[^])*secret landing trick/.exec(text)?.[1]);
+    const texts = /Cat falls/.test(text) ? ['Cat falls', 'Cat lands'] : ['Cat falls', 'Cat looks', 'Cat turns', 'Cat stretches', 'Cat lands'];
+    return JSON.stringify({ steps: texts.map((step, i) => ({ id: i, text: step, source: from })), arrows: texts.slice(1).map((_, i) => ({ from: i, to: i + 1 })) });
+  };
+  await run(id, '/diagram', { chatId });
+  assert.ok(from > 8, 'the search alone would not find it');
+
+  sent = [];
+  const { extra } = await run(id, '/diagram with fewer steps', { chatId });
+  assert.match(sent[0], /1\. Cat falls\n2\. Cat looks\n3\. Cat turns/);
+  assert.match(sent[0], /secret landing trick/);
+  assert.equal(extra.diagram.steps.length, 2);
+
+  sent = [];
+  await run(id, '/diagram with fewer steps');
+  assert.doesNotMatch(sent[0], /Cat falls/, 'a diagram of another chat');
+});
+
+test('"with fewer steps" really gives fewer, or says that it cannot', async () => {
+  const id = await newSession({ 'cats.txt': 'all about cats' });
+  const chain = (n, word) => JSON.stringify({
+    steps: Array.from({ length: n }, (_, i) => ({ id: i, text: `${word} ${i}`, source: 1 })),
+    arrows: Array.from({ length: n - 1 }, (_, i) => ({ from: i, to: i + 1 })),
+  });
+  const start = async () => {
+    const chatId = crypto.randomUUID();
+    reply = () => chain(8, 'Land');
+    await run(id, '/diagram how cats land', { chatId });
+    reply = () => chain(5, 'Purr');
+    await run(id, '/diagram how cats purr', { chatId });
+    sent = [];
+    return chatId;
+  };
+
+  // The same diagram again is not simpler, so it is asked once more
+  let chatId = await start();
+  reply = () => chain(sent.length === 1 ? 8 : 6, 'Land');
+  const shorter = await run(id, '/diagram how cats land with fewer steps', { chatId });
+  assert.equal(shorter.extra.diagram.steps.length, 6);
+  assert.match(sent[0], /1\. Land 0/);
+  assert.doesNotMatch(sent[0], /Purr 0/, 'the button belongs to the first diagram');
+
+  chatId = await start();
+  reply = () => chain(8, 'Land');
+  const same = await run(id, '/diagram how cats land with fewer steps', { chatId });
+  assert.equal(sent.length, 2);
+  assert.equal(same.extra, undefined);
+  assert.match(same.answer, /already as simple/);
+  assert.equal(same.error, undefined);
+
+  // Typed, it is about the last one, and four steps are the end
+  chatId = await start();
+  reply = () => chain(4, 'Purr');
+  assert.equal((await run(id, '/diagram make it simpler', { chatId })).extra.diagram.steps.length, 4);
+  assert.match(sent[0], /1\. Purr 0/);
+  sent = [];
+  assert.match((await run(id, '/diagram simpler', { chatId })).answer, /already as simple/);
+  assert.equal(sent.length, 0);
+  reply = () => chain(8, 'Land');
+
+  // Asking the same again, or something new, may give any number of steps
+  assert.equal((await run(id, '/diagram how cats land', { chatId })).extra.diagram.steps.length, 8);
+  assert.equal((await run(id, '/diagram how cats eat with fewer steps', { chatId })).extra.diagram.steps.length, 8);
+});
+
 test('without sources a command says what to do', async () => {
   const { error, history } = await run(await newSession(), '/summarize');
   assert.match(error, /Add a video or file/);

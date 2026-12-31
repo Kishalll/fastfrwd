@@ -57,6 +57,9 @@ export function addExchange(id, question, reply, sources, mode, sessionId, extra
   }
 }
 
+// The text of a quiz holds the right answers, a card must not give them away
+const withoutAnswers = ({ content, quiz }) => (quiz ? quiz.map(({ question }) => question).join(' ') : content);
+
 // The start of an answer without its markdown and [S1] tags
 function toPreview(answer) {
   return answer
@@ -76,7 +79,7 @@ export function listChats(sessionId) {
   return [...chats.values()]
     .filter((chat) => chat.sessionId === sessionId)
     .map(({ id, updatedAt, mode, title, messages }) => ({
-      id, updatedAt, mode, title: title || messages[0].content.slice(0, TITLE_LENGTH), preview: toPreview(messages[1].content),
+      id, updatedAt, mode, title: title || messages[0].content.slice(0, TITLE_LENGTH), preview: toPreview(withoutAnswers(messages[1])),
     }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }

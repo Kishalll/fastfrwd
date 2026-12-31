@@ -4,11 +4,12 @@
   "description": "Turn any YouTube playlist into a personal AI tutor",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "start": "vite build && node server/index.js",
+    "share": "vite build && node server/index.js --share",
+    "dev": "concurrently \"npm run server\" \"vite\"",
     "server": "node server/index.js",
     "eval": "node --env-file=.env server/eval/run.js",
-    "test": "node --test \"server/test/*.test.js\"",
-    "start": "concurrently \"npm run server\" \"npm run dev\""
+    "test": "node --test \"server/test/*.test.js\""
   },
   "dependencies": {
     "@huggingface/transformers": "^4.4.0",
