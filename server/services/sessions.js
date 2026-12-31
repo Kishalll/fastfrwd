@@ -13,7 +13,7 @@ import { listChats, deleteChatsOf } from './chats.js';
 const DIR = join(DATA_DIR, 'sessions');
 const NAME_LENGTH = 80;
 
-const sessions = new Map(); // id -> { id, name, cover, createdAt, updatedAt, sourceIds }
+const sessions = new Map(); // id -> { id, name, cover, createdAt, updatedAt, sourceIds, unloaded? }
 
 for (const name of fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.json')) : []) {
   try {
@@ -112,6 +112,16 @@ export function deleteSession(session) {
   deleteChatsOf(session.id);
   fs.rmSync(filePath(session.id), { force: true });
   sessions.delete(session.id);
+}
+
+/**
+ * Keep the videos that are not loaded yet, so they can continue after a restart
+ * @param {{url: string, title: string, items: Array}|undefined} unloaded
+ */
+export function setUnloaded(session, unloaded) {
+  if (!unloaded && !session.unloaded) return;
+  session.unloaded = unloaded;
+  save(session);
 }
 
 export function removeAllSources() {

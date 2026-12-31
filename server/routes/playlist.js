@@ -7,7 +7,7 @@ import { getVideos, getVideoTranscript } from '../services/youtube.js';
 import { chunkText } from '../services/chunker.js';
 import { embedChunks } from '../services/indexer.js';
 import vectorStore from '../services/vectorStore.js';
-import { addSourceTo, describeSession, nameIfEmpty, removeSourceFrom, sourcesOf } from '../services/sessions.js';
+import { addSourceTo, describeSession, nameIfEmpty, removeSourceFrom, setUnloaded, sourcesOf } from '../services/sessions.js';
 import { syncUploadItemOnSourceRemoval } from './upload.js';
 
 const router = Router();
@@ -16,17 +16,28 @@ const states = new Map(); // session id -> state
 
 function stateOf(session) {
   if (!states.has(session.id)) {
-    states.set(session.id, {
+    const { url = null, title = null, items = [] } = session.unloaded || {}; // from before a restart
+    const state = {
       session,
       running: false,
       run: 0, // goes up on every start or stop, so an older job can tell it is outdated
-      url: null,
-      title: null,
-      items: [],
+      url,
+      title,
+      items: items.map(makeItem),
       updatedAt: null,
-    });
+    };
+    markInterruptedAsHeld(state);
+    states.set(session.id, state);
   }
   return states.get(session.id);
+}
+
+function saveUnloaded(state) {
+  if (states.get(state.session.id) !== state) return; // cleared meanwhile
+  const items = state.items
+    .filter((item) => !['done', 'skipped', 'failed'].includes(item.status) && !item.isRemoved)
+    .map(({ videoId, title, duration }) => ({ id: videoId, title, duration }));
+  setUnloaded(state.session, items.length > 0 ? { url: state.url, title: state.title, items } : undefined);
 }
 
 router.use((req, res, next) => {
@@ -68,6 +79,7 @@ export function pauseOtherPlaylists(session) {
 export function clearPlaylist(session) {
   stopRun(stateOf(session));
   states.delete(session.id);
+  setUnloaded(session, undefined);
 }
 
 function getSourceId(videoId) {
@@ -158,6 +170,7 @@ function getPendingSnapshot(state) {
 // Returns null when the job was paused or cleared along the way
 async function processVideoItem(state, item, run) {
   const sourceId = getSourceId(item.videoId);
+  item.isRemoved = false;
 
   if (vectorStore.hasSource(sourceId)) {
     addSourceTo(state.session, sourceId);
@@ -260,6 +273,7 @@ async function streamPlaylistItems({ req, res, run, batch }) {
         setItemStatus(state, item.videoId, 'failed', err.message);
         result = { status: 'failed', message: err.message, chunkCount: 0 };
       }
+      saveUnloaded(state);
       if (isOutdated()) return;
 
       if (result.status === 'done') {
@@ -335,6 +349,7 @@ router.post('/load', async (req, res) => {
     state.items = [...state.items.filter((item) => !added.has(item.videoId)), ...batch];
     // Another session may have loaded some of these videos before
     for (const item of batch) if (item.status === 'done') addSourceTo(session, item.sourceId);
+    saveUnloaded(state);
     if (isPaused) {
       markInterruptedAsHeld(state);
       return res.status(409).json({ error: 'Loading was paused' });
@@ -388,6 +403,7 @@ router.post('/retry/:videoId', async (req, res) => {
   try {
     const result = await processVideoItem(state, item, run);
     if (!result) return res.status(409).json({ error: 'Retry was cancelled' });
+    saveUnloaded(state);
     state.updatedAt = nowIso();
     return res.json({
       item,
@@ -399,6 +415,7 @@ router.post('/retry/:videoId', async (req, res) => {
   } catch (err) {
     if (run !== state.run) return res.status(409).json({ error: 'Retry was cancelled' });
     setItemStatus(state, videoId, 'failed', err.message || 'Retry failed');
+    saveUnloaded(state);
     state.updatedAt = nowIso();
     return res.status(500).json({ error: err.message || 'Retry failed', item });
   }
@@ -463,6 +480,7 @@ router.delete('/source/:sourceId', (req, res) => {
     const item = state.items.find(v => v.videoId === videoId);
     if (item) {
       item.status = 'held';
+      item.isRemoved = true;
       item.chunkCount = 0;
       item.message = 'Removed from knowledge base. Click Retry to index again.';
       item.updatedAt = nowIso();

@@ -403,6 +403,26 @@ async function ensureSession() {
   }
 }
 
+// Nothing of the first link or files could be loaded: do not leave an empty session on the shelf.
+// The New session page keeps what was typed, and makes another one on the next try.
+async function dropEmptyDraft() {
+  const { session } = state;
+  const rows = [...els.videoList.children, ...els.fileList.children];
+  if (!state.isDraft || !session || state.isPlaylistProcessing || state.sources.length > 0) return;
+  if (rows.some((row) => row.dataset.status !== 'failed')) return; // the other one is still loading, or paused
+  try {
+    await api('DELETE', sessionUrl());
+  } catch { return; }
+  if (state.session !== session) return;
+  Object.assign(state, { session: null, playlistSnapshot: null, uploadSnapshot: null, playlistPaused: false });
+  els.videoList.replaceChildren();
+  els.fileList.replaceChildren();
+  updatePlaylistControls();
+}
+
+// On the New session page there is no list that shows what is wrong with a video or file
+const firstProblem = (list) => ($('#view-new-session').hidden ? '' : list.querySelector('.row-problem:not(:empty)')?.textContent || '');
+
 async function saveDraftName() {
   const name = els.sessionName.value.trim();
   if (!state.isDraft || !state.session || !name) return;
@@ -1266,7 +1286,8 @@ async function loadPlaylist() {
     url: whole === true ? `https://www.youtube.com/playlist?list=${playlistId}` : `https://www.youtube.com/watch?v=${videoId}`,
     apiKey: state.apiKey,
   });
-  if (isLoaded && field.value.trim() === url) field.value = ''; // ready for the next one
+  await dropEmptyDraft();
+  if (isLoaded && state.session && field.value.trim() === url) field.value = ''; // ready for the next one
 }
 
 async function resumePlaylist() {
@@ -1542,7 +1563,8 @@ function handlePlaylistEvent(data) {
       ready > 0 && `Done, ${plural(ready, 'video')} ${ready === 1 ? 'is' : 'are'} ready.`,
       failed > 0 && `${plural(failed, 'video')} could not be loaded, see ${$('#view-sources').hidden ? 'Sources' : 'below'}.`,
     ];
-    setStatus(els.playlistStatus, parts.filter(Boolean).join(' '), ready > 0 ? 'success' : 'error');
+    const problem = ready === 0 && firstProblem(els.videoList);
+    setStatus(els.playlistStatus, problem ? `Could not load this link: ${problem}` : parts.filter(Boolean).join(' '), ready > 0 ? 'success' : 'error');
     return;
   }
 
@@ -1704,7 +1726,9 @@ async function uploadFiles(selected) {
     });
 
     const successCount = data.results.filter(r => r.status === 'done').length;
-    setStatus(els.uploadStatus,
+    const problem = successCount === 0 && firstProblem(els.fileList);
+    if (problem) setStatus(els.uploadStatus, `Could not load ${files.length === 1 ? 'the file' : 'the files'}: ${problem}`, 'error');
+    else setStatus(els.uploadStatus,
       successCount === data.results.length ? 'Done, ready to ask about.' : `${successCount} of ${data.results.length} files are ready, see below.`,
       'success'
     );
@@ -1714,7 +1738,10 @@ async function uploadFiles(selected) {
     if (isApiKeyIssue(err.message)) {
       handleApiKeyFailure();
     }
+    files.forEach(f => addFileItem(f.name, 'failed', { message: err.message }));
     setStatus(els.uploadStatus, `Could not upload files: ${err.message}`, 'error');
+  } finally {
+    await dropEmptyDraft();
   }
 }
 
